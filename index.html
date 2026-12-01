@@ -35,6 +35,7 @@
   <label>지역 그룹 <select id="group"><option value="all">전국전체</option><option value="capital">수도권 (서울·경기·인천)</option><option value="mid">충청강원권 (강원·충남·충북)</option><option value="other">기타지역</option></select></label>
   <label>피해규모 <select id="damage"><option value="all">전체</option><option value="high">1,000만원 이상</option><option value="closed">B14 확인 화재</option><option value="official">소방청 API 피해액 확인 화재</option><option value="unknown">피해액 미확인</option><option value="sms">재난문자 후보</option></select></label>
   <label>내 표시 <select id="manualFilter"><option value="all">전체</option><option value="marked">표시·메모 있음</option><option value="interest">⭐ 관심 사고</option><option value="sms">🚨 재난문자 확인</option><option value="planned">🚗 방문 예정</option><option value="done">✅ 방문 완료</option><option value="skip">❌ 방문 불필요</option></select></label>
+  <label id="pastUnconfirmedControl" style="display:none;flex-direction:row;align-items:center;min-height:42px;min-width:0"><input type="checkbox" id="showPastUnconfirmed" style="min-height:0;width:auto"> 과거 미확인 포함</label>
   <button id="refresh">조회</button>
 </section>
 <div class="manual-tools"><span>내 표시·메모: 이 브라우저에만 저장</span><button id="exportNotes" type="button">내보내기</button><button id="importNotes" type="button">가져오기</button><input id="notesFile" type="file" accept=".json,application/json" hidden><span id="notesStatus" role="status"></span></div>
@@ -46,15 +47,17 @@
 <div id="keyBox"><label style="flex:1">카카오 JavaScript 키 (개인 브라우저에만 보관)<input id="kakaoKey" placeholder="JavaScript 키를 붙여넣으세요" autocomplete="off" spellcheck="false"></label><button id="saveKey">지도 열기</button></div>
 <div id="status" role="status">지도 준비 중…</div>
 <div id="map" aria-label="화재 위치 지도"></div>
-<div class="legend" style="padding:10px 18px;background:#fff;font-size:12px;line-height:1.8">⚪ B14 미확인(기존 마커)　◆ B14 확인(마름모)　■ 소방청 API 피해액 확인(사각형)　<span style="color:#414141">●</span> 종결 후보·금액 미확인　<span style="color:#3384ef">●</span> 500만 미만　<span style="color:#c59a00">●</span> 500만~2천만 미만　<span style="color:#ef8c29">●</span> 2천만~5천만 미만　<span style="color:#e04343">●</span> 5천만~1억 미만　<span style="color:#943dcc">●</span> 1억 이상　🚨 재난문자 연계 후보<br>시간은 신고 및 상황종료 기준입니다. B14 확인은 수집된 실제 사고 목록을 기준으로 하며 출동 상태로 마커를 제외하지 않습니다. 금액은 NFDS 게시액, 지역 증가분 기반 잠정 추정액 또는 소방청 API 게시 피해액이며 보험 손해액 확정값은 아닙니다.</div>
+<div class="legend" style="padding:10px 18px;background:#fff;font-size:12px;line-height:1.8">⚪ B14 미확인(기존 마커)　◆ B14 확인(마름모)　■ 소방청 API 피해액 확인(사각형)　<span style="color:#414141">●</span> 종결 후보·금액 미확인　<span style="color:#3384ef">●</span> 500만 미만　<span style="color:#c59a00">●</span> 500만~2천만 미만　<span style="color:#ef8c29">●</span> 2천만~5천만 미만　<span style="color:#e04343">●</span> 5천만~1억 미만　<span style="color:#943dcc">●</span> 1억 이상　🚨 재난문자 연계 후보<br>시간은 신고 및 상황종료 기준입니다. B14 확인은 수집된 실제 사고 목록을 기준으로 합니다. 오늘은 전체, 과거 날짜는 기본적으로 B14 확인·소방청 공식 피해액 확인 사고만 표시합니다. 과거 미확인 포함을 선택하면 숨김을 해제할 수 있습니다. 금액은 NFDS 게시액, 지역 증가분 기반 잠정 추정액 또는 소방청 API 게시 피해액이며 보험 손해액 확정값은 아닙니다.</div>
 <details open style="background:white;padding:12px 18px"><summary>화재 목록 (마커 선택 및 상세정보)</summary><div id="fireList" style="max-height:420px;overflow:auto"></div></details>
 <div class="help">선택한 날짜의 화재 위치만 표시합니다. 마커를 누르면 상세주소와 카카오맵 링크를 볼 수 있습니다. <button id="changeKey" type="button">지도 키 변경</button><div>화재정보는 공개 지도 데이터 파일(<code>data/YYYY-MM-DD.json</code>)을 연결한 후 표시됩니다. 공개 웹사이트이므로 업로드한 사고정보는 외부에서도 볼 수 있습니다.</div></div>
 <script>
 (()=>{
  'use strict';
  const el=(id)=>document.getElementById(id), status=(msg)=>el('status').textContent=msg;
- const fmtDate=(d)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
- el('day').value=fmtDate(new Date());
+ const kstToday=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+ const pastDay=day=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&day<kstToday();
+ const visibleByDate=(r,past,includeUnconfirmed)=>!past||includeUnconfirmed||b14Confirmed(r)||official(r);
+ el('day').value=kstToday();
  const groupMap={capital:['서울','경기','인천'],mid:['강원','충남','충북']};
  let map=null,markers=[],noteOverlays=[],activeInfo=null,currentData=[],liveB14=new Set(),b14Status='',loadToken=0;
  const B14_API='https://nfds-damage-pilot.gonefire82.workers.dev/b14';
@@ -256,6 +259,10 @@
  function render(keepView=false){
    if(!map)return;
    cleanMarkers();let group=el('group').value, entries=currentData.filter(r=>group==='all'||(group==='other'?!['서울','경기','인천','강원','충남','충북'].includes(categorize(r)):groupMap[group].includes(categorize(r))));
+   const past=pastDay(el('day').value),includeUnconfirmed=el('showPastUnconfirmed').checked;
+   el('pastUnconfirmedControl').style.display=past?'flex':'none';
+   const hiddenCount=entries.filter(r=>!visibleByDate(r,past,includeUnconfirmed)).length;
+   entries=entries.filter(r=>visibleByDate(r,past,includeUnconfirmed));
    const f=el('damage').value;
    entries=entries.filter(r=>f==='all'||(f==='high'&&typeof r['피해액원']==='number'&&r['피해액원']>=10000000)||(f==='closed'&&b14Confirmed(r)&&!official(r))||(f==='official'&&official(r))||(f==='unknown'&&typeof r['피해액원']!=='number')||(f==='sms'&&smsMatch(r)));
    entries=entries.filter(r=>manualMatches(r,el('manualFilter').value));
@@ -299,10 +306,11 @@
      kakao.maps.event.addListener(mark,'click',show);item.addEventListener('click',()=>{map.panTo(pos);show();el('map').scrollIntoView({behavior:'smooth'});});
    });
    if(num&&!keepView)map.setBounds(bounds);
-   status(el('day').value+' · 지도 표시 '+num+'건'+(entries.length!==num?' (좌표 없는 '+(entries.length-num)+'건 제외)':'')+' / 전국 공개 목록 '+currentData.length+'건'+(b14Status?' · '+b14Status:''));
+   status(el('day').value+' · 지도 표시 '+num+'건'+(entries.length!==num?' (좌표 없는 '+(entries.length-num)+'건 제외)':'')+' / 전국 공개 목록 '+currentData.length+'건'+(past&&!includeUnconfirmed?' · 과거 B14 미확인 '+hiddenCount+'건 숨김':'')+(b14Status?' · '+b14Status:''));
  }
  async function loadData(){
    let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
+   el('pastUnconfirmedControl').style.display=pastDay(day)?'flex':'none';
    status(day+' 자료를 확인 중…');const token=++loadToken;liveB14=new Set();b14Status='';currentData=[];cleanMarkers();el('fireList').replaceChildren();
    buildingData={};const buildingRequest=loadBuildingData(day);
    try{
@@ -340,7 +348,7 @@
    script.onerror=()=>{status('카카오 지도 SDK를 불러오지 못했습니다. JavaScript 키와 카카오맵 API 사용 설정을 확인하세요.');el('keyBox').classList.add('visible');};
    document.head.appendChild(script);
  }
- el('refresh').addEventListener('click',loadData);el('day').addEventListener('change',loadData);el('group').addEventListener('change',()=>{if(currentData.length)render();});
+ el('refresh').addEventListener('click',loadData);el('day').addEventListener('change',()=>{el('showPastUnconfirmed').checked=false;loadData();});el('showPastUnconfirmed').addEventListener('change',()=>render());el('group').addEventListener('change',()=>{if(currentData.length)render();});
  el('damage').addEventListener('change',()=>render());el('manualFilter').addEventListener('change',()=>render());
  el('saveKey').addEventListener('click',()=>{let key=el('kakaoKey').value.trim();if(!key){status('JavaScript 키를 입력해 주세요.');return;}localStorage.setItem('firemap-kakao-js-key',key);loadSdk(key);});
  el('changeKey').addEventListener('click',()=>{el('keyBox').classList.add('visible');el('kakaoKey').value=localStorage.getItem('firemap-kakao-js-key')||'';});
