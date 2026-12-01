@@ -205,6 +205,54 @@
    const pin='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42">'+body+badge+'</svg>';
    return new kakao.maps.MarkerImage('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(pin),new kakao.maps.Size(32,42),{offset:new kakao.maps.Point(16,41)});
  }
+
+ let buildingData={};
+ async function loadBuildingData(day){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+   try{
+     const res=await fetch('./data/buildings/'+day+'.json?v='+Date.now(),{cache:'no-store',signal:controller.signal});
+     if(!res.ok)return {};
+     const doc=await res.json();
+     return doc.schema===1&&doc.records&&typeof doc.records==='object'&&!Array.isArray(doc.records)?doc.records:{};
+   }catch(e){return {};}finally{clearTimeout(timer);}
+ }
+ function buildingPanel(r){
+   const entry=buildingData[r['지도ID']];
+   if(!entry||entry.status!=='found'||!Array.isArray(entry.buildings)||!entry.buildings.length)return null;
+   const norm=s=>String(s??'').replace(/\s+/g,'');
+   if(entry.fire_address&&norm(entry.fire_address)!==norm(r['주소']))return null;
+   const rows=entry.buildings.filter(b=>b&&typeof b==='object');
+   if(!rows.length)return null;
+   const val=v=>v==null?'':String(v).trim();
+   const area=v=>val(v)&&Number.isFinite(Number(v))?Number(v).toLocaleString('ko-KR',{maximumFractionDigits:2})+'㎡':'';
+   const approval=(v,full=false)=>{const s=val(v);return /^\d{8}$/.test(s)?s.slice(0,4)+'.'+s.slice(4,6)+(full?'.'+s.slice(6,8):''):/^\d{6}$/.test(s)?s.slice(0,4)+'.'+s.slice(4,6):s;};
+   const floors=b=>[Number(b.grndFlrCnt)>0?'지상 '+b.grndFlrCnt+'층':'',Number(b.ugrndFlrCnt)>0?'지하 '+b.ugrndFlrCnt+'층':''].filter(Boolean).join(' · ');
+   const panel=document.createElement('div');
+   panel.style.cssText='border-top:1px solid #ddd;margin:4px 10px 6px;padding:6px 0;max-width:260px;font-size:12px;line-height:1.55;overflow-wrap:anywhere';
+   const line=(parent,label,v)=>{if(!val(v))return;const el=document.createElement('div');el.textContent=(label?label+': ':'')+val(v);parent.appendChild(el);};
+   const name=b=>[val(b.bldNm),val(b.dongNm)].filter(Boolean).join(' ');
+   const brief=(parent,b)=>{line(parent,'',name(b));line(parent,'',[val(b.mainPurpsCdNm),val(b.strctCdNm)].filter(Boolean).join(' · '));line(parent,'',[area(b.totArea),floors(b),approval(b.useAprDay)?'사용승인 '+approval(b.useAprDay):''].filter(Boolean).join(' · '));};
+   const heading=document.createElement('strong');heading.textContent='건축물 현황 · 대장 기준';panel.appendChild(heading);
+   if(rows.length===1)brief(panel,rows[0]);
+   else line(panel,'',rows.length+'개 동 · 동별 정보 아래 확인');
+   const details=document.createElement('details'),summary=document.createElement('summary');
+   summary.textContent='건축물 상세보기';summary.style.cssText='cursor:pointer;color:#254c78;font-weight:600';details.appendChild(summary);
+   const scroll=document.createElement('div');scroll.style.cssText='max-height:200px;overflow:auto;padding:4px 0;overscroll-behavior:contain';
+   line(scroll,'조회 지번',entry.parcel);
+   rows.forEach((b,i)=>{
+     const block=document.createElement('div');block.style.cssText='border-top:1px solid #ddd;padding:5px 0';
+     if(rows.length>1){const label=document.createElement('strong');label.textContent=(i+1)+'. '+(name(b)||'건축물');block.appendChild(label);brief(block,{...b,bldNm:'',dongNm:''});}
+     line(block,'대장 주소',b.newPlatPlc||b.platPlc);
+     line(block,'기타용도',b.etcPurps);line(block,'세부구조',b.etcStrct);
+     line(block,'지붕',val(b.etcRoof)||val(b.roofCdNm));
+     line(block,'대지면적',area(b.platArea));line(block,'건축면적',area(b.archArea));line(block,'연면적',area(b.totArea));
+     line(block,'층수',floors(b));line(block,'사용승인일',approval(b.useAprDay,true));
+     scroll.appendChild(block);
+   });
+   line(scroll,'','실제 피해 건축물은 현장 확인 필요');
+   details.appendChild(scroll);panel.appendChild(details);return panel;
+ }
+
  function render(keepView=false){
    if(!map)return;
    cleanMarkers();let group=el('group').value, entries=currentData.filter(r=>group==='all'||(group==='other'?!['서울','경기','인천','강원','충남','충북'].includes(categorize(r)):groupMap[group].includes(categorize(r))));
@@ -240,6 +288,8 @@
        const smsInfo=smsMatch(r)?'<div style="color:#b91c1c;font-weight:700">🚨 재난문자 연계 후보</div><div>문자 발송: '+sanitize((Array.isArray(r['재난문자발송일시'])?r['재난문자발송일시']:[]).join(', '))+'</div><div>주소·시간 일치 후보 (확정 아님)</div>':'';
        let html='<div class="popup" style="padding:10px"><strong>신고: '+t+'</strong><div>종료: '+sanitize(r['상황종료일시']||'미확인')+'</div><div>소요: '+sanitize(durationText(r))+'</div><div>진행: '+sanitize(r['진행상태']||'미확인')+'</div><div>소방관서: '+sanitize(r['소방관서']||'미확인')+'</div>'+desc+'<div>구분2: '+detail+'</div><div>주소: '+addr+'</div>'+(r['원본상세주소']?'<div>원본 상세주소: '+sanitize(r['원본상세주소'])+'</div>':'')+'<div>B14: '+(b14Confirmed(r)?'확인':'미확인')+'</div><div>종결: '+sanitize(r['종결여부']||'미확인')+'</div><div>피해액: '+sanitize(amountText(r))+' ('+sanitize(r['피해액구분']||'미확인')+')</div><div>신뢰도: '+sanitize(r['매칭신뢰도']||'미확인')+'</div><div>분석: '+sanitize(r['분석시각']||'미확인')+'</div>'+smsInfo+'<a href="'+link+'" target="_blank" rel="noopener">카카오맵에서 열기</a></div>';
        const content=document.createElement('div');content.innerHTML=html;
+       const naver=document.createElement('a');naver.href='https://map.naver.com/p/search/'+encodeURIComponent(String(r['주소']||lat+','+lon));naver.target='_blank';naver.rel='noopener noreferrer';naver.textContent='네이버지도';naver.style.marginLeft='12px';content.firstElementChild.appendChild(naver);
+       const building=buildingPanel(r);if(building)content.appendChild(building);
        const personalPanel=document.createElement('div');personalPanel.style.cssText='padding:0 10px 10px;max-width:260px;overflow-wrap:anywhere;font-size:12px';
        if(icons){const summary=document.createElement('div');summary.textContent='내 표시: '+icons;personalPanel.appendChild(summary);}
        if(personal.memo){const memo=document.createElement('div');memo.style.whiteSpace='pre-wrap';memo.textContent=personal.memo;personalPanel.appendChild(memo);}
@@ -254,6 +304,7 @@
  async function loadData(){
    let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
    status(day+' 자료를 확인 중…');const token=++loadToken;liveB14=new Set();b14Status='';currentData=[];cleanMarkers();el('fireList').replaceChildren();
+   buildingData={};const buildingRequest=loadBuildingData(day);
    try{
      const res=await fetch('./data/'+day+'.json?v='+Date.now(),{cache:'no-store'});
      if(!res.ok){if(res.status===404){status(day+' 지도 데이터가 아직 게시되지 않았습니다. (지도 자체는 정상 작동 중)');return;}throw Error('HTTP '+res.status);}
@@ -265,7 +316,7 @@
          currentData=currentData.map(r=>{const c=cs[r['지도ID']];if(!c||(r['B14사고ID']&&r['B14사고ID']!==c['B14사고ID']))return r;return {...r,'B14확인':true,'피해액원':c['피해액원'],'피해액구분':'소방청 API 게시 피해액','소방청API보정':c};});
        }
      }catch(e){/* retain base map */}
-     if(loadToken!==token)return;
+     const nextBuildings=await buildingRequest;if(loadToken!==token)return;buildingData=nextBuildings;
      render();
      // Read the independently updated Cloudflare B14 cache. Do not block base map.
      void loadLiveB14(day,token);
