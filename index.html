@@ -213,7 +213,7 @@
    return new kakao.maps.MarkerImage('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(pin),new kakao.maps.Size(32,42),{offset:new kakao.maps.Point(16,41)});
  }
 
- let missingDoc=null,missingReady=false;
+ let missingDoc=null,missingReady=false,missingMapReady=false;
  async function loadMissingList(day,token){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
    try{
@@ -243,6 +243,7 @@
    list.replaceChildren();heading.textContent='소방청 API 확인 · 지도 미반영 사고 (경기)';
    if(!missingReady){list.textContent='자료 확인 중…';return;}
    if(!missingDoc){list.textContent='별도 목록을 아직 불러올 수 없습니다.';return;}
+   if(!missingMapReady){list.textContent='기존 지도 자료 확인 후 표시합니다.';return;}
    if(!missingDoc.covered_days.includes(day)){list.textContent='선택일의 소방청 API 대조 자료가 아직 없습니다.';return;}
    const rows=Object.values(missingDoc.records).filter(m=>m&&m.day===day&&!alreadyOnMap(m)).sort((a,b)=>(b.damage_won??-1)-(a.damage_won??-1)||String(a.occurred_at).localeCompare(String(b.occurred_at)));
    heading.textContent+=' · '+rows.length+'건';
@@ -405,19 +406,20 @@
    let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
    el('pastUnconfirmedControl').style.display=pastDay(day)?'flex':'none';
    status(day+' 자료를 확인 중…');const token=++loadToken;liveB14=new Set();b14Status='';currentData=[];cleanMarkers();el('fireList').replaceChildren();
-   buildingData={};officialDetails={};missingDoc=null;missingReady=false;renderMissingList();const buildingRequest=loadBuildingData(day),officialRequest=loadOfficialDetails();
+   buildingData={};officialDetails={};missingDoc=null;missingReady=false;missingMapReady=false;renderMissingList();const buildingRequest=loadBuildingData(day),officialRequest=loadOfficialDetails();
    void loadMissingList(day,token);
    try{
      const res=await fetch('./data/'+day+'.json?v='+Date.now(),{cache:'no-store'});
      if(!res.ok){if(res.status===404){status(day+' 지도 데이터가 아직 게시되지 않았습니다. (지도 자체는 정상 작동 중)');return;}throw Error('HTTP '+res.status);}
      const data=await res.json();if(loadToken!==token)return;currentData=Array.isArray(data)?data:Array.isArray(data.fires)?data.fires:Array.isArray(data.records)?data.records:[];
-     if(!currentData.length){status(day+' 등록된 화재정보가 없습니다.');renderMissingList();return;}
+     if(!currentData.length){missingMapReady=true;status(day+' 등록된 화재정보가 없습니다.');renderMissingList();return;}
      try {
        const cr=await fetch('./data/official-damage-state.json?v='+Date.now(),{cache:'no-store'});
        if(cr.ok){const cs=(await cr.json()).corrections||{};if(loadToken!==token)return;
          currentData=currentData.map(r=>{const c=cs[r['지도ID']];if(!c||(r['B14사고ID']&&r['B14사고ID']!==c['B14사고ID']))return r;return {...r,'B14확인':true,'피해액원':c['피해액원'],'피해액구분':'소방청 API 게시 피해액','소방청API보정':c};});
        }
      }catch(e){/* retain base map */}
+     missingMapReady=true;renderMissingList();
      const [nextBuildings,nextOfficial]=await Promise.all([buildingRequest,officialRequest]);if(loadToken!==token)return;buildingData=nextBuildings;officialDetails=nextOfficial;
      render();
      // Read the independently updated Cloudflare B14 cache. Do not block base map.
