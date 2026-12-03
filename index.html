@@ -209,6 +209,44 @@
    return new kakao.maps.MarkerImage('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(pin),new kakao.maps.Size(32,42),{offset:new kakao.maps.Point(16,41)});
  }
 
+ let officialDetails={};
+ async function loadOfficialDetails(){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+   try{
+     const res=await fetch('./data/official-details.json?v='+Date.now(),{cache:'no-store',signal:controller.signal});
+     if(!res.ok)return {};
+     const doc=await res.json();
+     return doc.schema===1&&doc.records&&typeof doc.records==='object'&&!Array.isArray(doc.records)?doc.records:{};
+   }catch(e){return {};}finally{clearTimeout(timer);}
+ }
+ function officialDetailsPanel(r){
+   const e=officialDetails[r['지도ID']], c=r['소방청API보정'];
+   if(!official(r)||!e||!c||e.b14_id!==c['B14사고ID']||e.official_id!==c['조사서번호해시']||e.day!==String(r['발생일시']||'').slice(0,10)||!e.details||typeof e.details!=='object')return null;
+   const d=e.details;
+   const val=v=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'?v.trim():'';
+   const join=(...a)=>a.map(val).filter(Boolean).join(' · ');
+   const area=v=>val(v)&&Number.isFinite(Number(v))?Number(v).toLocaleString('ko-KR',{maximumFractionDigits:2})+'㎡':'';
+   const clock=v=>/^\d{14}$/.test(val(v))?val(v).slice(8,10)+':'+val(v).slice(10,12)+':'+val(v).slice(12,14):'';
+   const panel=document.createElement('div');
+   panel.style.cssText='border-top:1px solid #ddd;margin:4px 10px 6px;padding:6px 0;max-width:260px;font-size:12px;line-height:1.55;overflow-wrap:anywhere';
+   const line=(parent,label,v)=>{if(!val(v))return;const el=document.createElement('div');el.textContent=(label?label+': ':'')+val(v);parent.appendChild(el);};
+   const heading=document.createElement('strong');heading.textContent='소방청 화재조사 정보';panel.appendChild(heading);
+   line(panel,'장소',d.fcltPlcSclsfNm||d.fcltPlcMclsfNm||d.fireTypeNm);
+   line(panel,'발화요인',join(d.igtnDmntLclsfNm,d.igtnDmntSclsfNm));
+   const detail=document.createElement('details'),summary=document.createElement('summary');
+   summary.textContent='화재조사 상세보기';summary.style.cssText='cursor:pointer;color:#254c78;font-weight:600';detail.appendChild(summary);
+   const scroll=document.createElement('div');scroll.style.cssText='max-height:200px;overflow:auto;padding:4px 0;overscroll-behavior:contain';
+   line(scroll,'화재유형',d.fireTypeNm);line(scroll,'시설장소',join(d.fcltPlcLclsfNm,d.fcltPlcMclsfNm,d.fcltPlcSclsfNm));
+   line(scroll,'건물 구조',d.bldgStrctrNm);line(scroll,'지붕 구조',d.bldgSrtrfNm);line(scroll,'건물 상태',d.bldgSttsNm);
+   line(scroll,'연면적',area(d.bldgGfa));line(scroll,'바닥면적',area(d.bttmArea));
+   line(scroll,'층수',join(val(d.grndNofl)?'지상 '+val(d.grndNofl)+'층':'',val(d.udgdNofl)?'지하 '+val(d.udgdNofl)+'층':''));
+   line(scroll,'발화층',d.igtnFlrNm);line(scroll,'발화열원',join(d.igtnHtsrcNm,d.igtnHtsrcSclsfNm));
+   line(scroll,'발화요인',join(d.igtnDmntLclsfNm,d.igtnDmntSclsfNm));line(scroll,'최초 착화물',join(d.frstIgobjLclsfNm,d.frstIgobjSclsfNm));
+   line(scroll,'사망',d.dthCnt);line(scroll,'부상',d.injpsnCnt);line(scroll,'초진',clock(d.bgnnPotfrDt));line(scroll,'완진',clock(d.prfectPotfrDt));
+   line(scroll,'화재보험 의무대상',d.fireInsrncOblgTrgtYn==='Y'?'해당':d.fireInsrncOblgTrgtYn==='N'?'비해당':'');
+   line(scroll,'','소방청 게시 조사자료 기준 · 실제 보험 가입 여부와 다를 수 있음');
+   detail.appendChild(scroll);panel.appendChild(detail);return panel;
+ }
  let buildingData={};
  async function loadBuildingData(day){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
@@ -297,6 +335,7 @@
        const content=document.createElement('div');content.innerHTML=html;
        const naver=document.createElement('a');naver.href='https://map.naver.com/p/search/'+encodeURIComponent(String(r['주소']||lat+','+lon));naver.target='_blank';naver.rel='noopener noreferrer';naver.textContent='네이버지도';naver.style.marginLeft='12px';content.firstElementChild.appendChild(naver);
        const building=buildingPanel(r);if(building)content.appendChild(building);
+       const investigation=officialDetailsPanel(r);if(investigation)content.appendChild(investigation);
        const personalPanel=document.createElement('div');personalPanel.style.cssText='padding:0 10px 10px;max-width:260px;overflow-wrap:anywhere;font-size:12px';
        if(icons){const summary=document.createElement('div');summary.textContent='내 표시: '+icons;personalPanel.appendChild(summary);}
        if(personal.memo){const memo=document.createElement('div');memo.style.whiteSpace='pre-wrap';memo.textContent=personal.memo;personalPanel.appendChild(memo);}
@@ -312,7 +351,7 @@
    let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
    el('pastUnconfirmedControl').style.display=pastDay(day)?'flex':'none';
    status(day+' 자료를 확인 중…');const token=++loadToken;liveB14=new Set();b14Status='';currentData=[];cleanMarkers();el('fireList').replaceChildren();
-   buildingData={};const buildingRequest=loadBuildingData(day);
+   buildingData={};officialDetails={};const buildingRequest=loadBuildingData(day),officialRequest=loadOfficialDetails();
    try{
      const res=await fetch('./data/'+day+'.json?v='+Date.now(),{cache:'no-store'});
      if(!res.ok){if(res.status===404){status(day+' 지도 데이터가 아직 게시되지 않았습니다. (지도 자체는 정상 작동 중)');return;}throw Error('HTTP '+res.status);}
@@ -324,7 +363,7 @@
          currentData=currentData.map(r=>{const c=cs[r['지도ID']];if(!c||(r['B14사고ID']&&r['B14사고ID']!==c['B14사고ID']))return r;return {...r,'B14확인':true,'피해액원':c['피해액원'],'피해액구분':'소방청 API 게시 피해액','소방청API보정':c};});
        }
      }catch(e){/* retain base map */}
-     const nextBuildings=await buildingRequest;if(loadToken!==token)return;buildingData=nextBuildings;
+     const [nextBuildings,nextOfficial]=await Promise.all([buildingRequest,officialRequest]);if(loadToken!==token)return;buildingData=nextBuildings;officialDetails=nextOfficial;
      render();
      // Read the independently updated Cloudflare B14 cache. Do not block base map.
      void loadLiveB14(day,token);
