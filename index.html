@@ -49,6 +49,10 @@
 <div id="map" aria-label="화재 위치 지도"></div>
 <div class="legend" style="padding:10px 18px;background:#fff;font-size:12px;line-height:1.8">⚪ B14 미확인(기존 마커)　◆ B14 확인(마름모)　■ 소방청 API 피해액 확인(사각형)　<span style="color:#414141">●</span> 종결 후보·금액 미확인　<span style="color:#3384ef">●</span> 500만 미만　<span style="color:#c59a00">●</span> 500만~2천만 미만　<span style="color:#ef8c29">●</span> 2천만~5천만 미만　<span style="color:#e04343">●</span> 5천만~1억 미만　<span style="color:#943dcc">●</span> 1억 이상　🚨 재난문자 연계 후보<br>시간은 신고 및 상황종료 기준입니다. B14 확인은 수집된 실제 사고 목록을 기준으로 합니다. 오늘은 전체, 과거 날짜는 기본적으로 B14 확인·소방청 공식 피해액 확인 사고만 표시합니다. 과거 미확인 포함을 선택하면 숨김을 해제할 수 있습니다. 금액은 NFDS 게시액, 지역 증가분 기반 잠정 추정액 또는 소방청 API 게시 피해액이며 보험 손해액 확정값은 아닙니다.</div>
 <details open style="background:white;padding:12px 18px"><summary>화재 목록 (마커 선택 및 상세정보)</summary><div id="fireList" style="max-height:420px;overflow:auto"></div></details>
+<details open style="background:white;border-top:2px solid #dce4ed;padding:12px 18px">
+<summary id="missingSummary" style="font-weight:700;cursor:pointer">소방청 API 확인 · 지도 미반영 사고 (경기)</summary>
+<div style="font-size:12px;color:#596879;margin:6px 0">선택일의 별도 확인 목록 · 피해액 큰 순 · 기존 지도 필터와 별개 · 실제 위치 미확인, 마커 없음</div>
+<div id="missingList" style="max-height:420px;overflow:auto;font-size:13px">자료 확인 전</div></details>
 <div class="help">선택한 날짜의 화재 위치만 표시합니다. 마커를 누르면 상세주소와 카카오맵 링크를 볼 수 있습니다. <button id="changeKey" type="button">지도 키 변경</button><div>화재정보는 공개 지도 데이터 파일(<code>data/YYYY-MM-DD.json</code>)을 연결한 후 표시됩니다. 공개 웹사이트이므로 업로드한 사고정보는 외부에서도 볼 수 있습니다.</div></div>
 <script>
 (()=>{
@@ -209,6 +213,56 @@
    return new kakao.maps.MarkerImage('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(pin),new kakao.maps.Size(32,42),{offset:new kakao.maps.Point(16,41)});
  }
 
+ let missingDoc=null,missingReady=false,missingMapReady=false;
+ async function loadMissingList(day,token){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+   try{
+     const res=await fetch('./data/official-missing.json?v='+Date.now(),{cache:'no-store',signal:controller.signal});
+     if(!res.ok)throw Error('missing data');
+     const doc=await res.json();
+     if(doc.schema!==1||!doc.records||typeof doc.records!=='object'||Array.isArray(doc.records)||!Array.isArray(doc.covered_days))throw Error('bad data');
+     if(loadToken!==token)return;
+     missingDoc=doc;
+   }catch(e){if(loadToken!==token)return;missingDoc=null;}
+   finally{clearTimeout(timer);}
+   if(loadToken===token){missingReady=true;renderMissingList();}
+ }
+ function alreadyOnMap(m){
+   const norm=v=>String(v??'').replace(/\s+/g,'');
+   const city=norm(m.city),station=norm(m.station),t=whenMillis(m.occurred_at);
+   return currentData.some(r=>{
+     if(m.b14_id&&r['B14사고ID']===m.b14_id)return true;
+     if(m.official_id&&r['소방청API보정']?.['조사서번호해시']===m.official_id)return true;
+     const sameCity=city&&['B14주소','주소','시도','원본상세주소','발생지역'].some(k=>{const a=norm(r[k]);return a.startsWith('경기도'+city)||a.startsWith('경기'+city);});
+     const sameStation=station&&['B14소방관서','소방관서'].some(k=>norm(r[k])===station);
+     return (sameCity||sameStation)&&Number.isFinite(t)&&['B14발생일시','발생일시'].some(k=>Math.abs(whenMillis(r[k])-t)<=180000);
+   });
+ }
+ function renderMissingList(){
+   const list=el('missingList'),heading=el('missingSummary'),day=el('day').value;
+   list.replaceChildren();heading.textContent='소방청 API 확인 · 지도 미반영 사고 (경기)';
+   if(!missingReady){list.textContent='자료 확인 중…';return;}
+   if(!missingDoc){list.textContent='별도 목록을 아직 불러올 수 없습니다.';return;}
+   if(!missingMapReady){list.textContent='기존 지도 자료 확인 후 표시합니다.';return;}
+   if(!missingDoc.covered_days.includes(day)){list.textContent='선택일의 소방청 API 대조 자료가 아직 없습니다.';return;}
+   const rows=Object.values(missingDoc.records).filter(m=>m&&m.day===day&&!alreadyOnMap(m)).sort((a,b)=>(b.damage_won??-1)-(a.damage_won??-1)||String(a.occurred_at).localeCompare(String(b.occurred_at)));
+   heading.textContent+=' · '+rows.length+'건';
+   if(!rows.length){list.textContent='확인된 지도 미반영 사고 없음';return;}
+   const val=v=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'?v.trim():'';
+   const join=(...xs)=>xs.map(val).filter(Boolean).join(' · ');
+   const line=(parent,text,bold=false)=>{if(!text)return;const node=document.createElement(bold?'strong':'div');node.textContent=text;node.style.display='block';parent.appendChild(node);};
+   for(const m of rows){
+     const item=document.createElement('div');item.style.cssText='border-bottom:1px solid #ddd;border-left:4px solid #718096;padding:9px 10px;background:#f8fafc;overflow-wrap:anywhere;line-height:1.6';
+     const d=m.details||{};
+     line(item,join(m.occurred_at,m.address),true);
+     const amount=typeof m.damage_won==='number'&&Number.isFinite(m.damage_won)?m.damage_won.toLocaleString('ko-KR')+'원':'미확인';
+     line(item,'소방청 API 피해액: '+amount,true);
+     line(item,join(d.fcltPlcSclsfNm||d.fireTypeNm,d.bldgStrctrNm,val(d.grndNofl)?'지상 '+val(d.grndNofl)+'층':'',val(d.bldgGfa)?'연면적 '+val(d.bldgGfa)+'㎡':''));
+     line(item,d.igtnDmntLclsfNm||d.igtnDmntSclsfNm?'발화요인: '+join(d.igtnDmntLclsfNm,d.igtnDmntSclsfNm):'');
+     line(item,join(m.station,m.b14_id?'B14 지역 확인':'API 시·군까지만 확인','상세주소 미확인 · 지도 마커 없음'));
+     list.appendChild(item);
+   }
+ }
  let officialDetails={};
  async function loadOfficialDetails(){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
@@ -305,6 +359,7 @@
    entries=entries.filter(r=>f==='all'||(f==='high'&&typeof r['피해액원']==='number'&&r['피해액원']>=10000000)||(f==='closed'&&b14Confirmed(r)&&!official(r))||(f==='official'&&official(r))||(f==='unknown'&&typeof r['피해액원']!=='number')||(f==='sms'&&smsMatch(r)));
    entries=entries.filter(r=>manualMatches(r,el('manualFilter').value));
    el('fireList').replaceChildren();
+   renderMissingList();
    let bounds=new kakao.maps.LatLngBounds(),num=0;
    entries.forEach(r=>{
      const item=document.createElement('button');item.type='button';item.style.cssText='display:block;width:100%;text-align:left;background:#fff;color:#14233a;border:0;border-bottom:1px solid #ddd;border-radius:0;padding:10px';
@@ -351,18 +406,20 @@
    let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
    el('pastUnconfirmedControl').style.display=pastDay(day)?'flex':'none';
    status(day+' 자료를 확인 중…');const token=++loadToken;liveB14=new Set();b14Status='';currentData=[];cleanMarkers();el('fireList').replaceChildren();
-   buildingData={};officialDetails={};const buildingRequest=loadBuildingData(day),officialRequest=loadOfficialDetails();
+   buildingData={};officialDetails={};missingDoc=null;missingReady=false;missingMapReady=false;renderMissingList();const buildingRequest=loadBuildingData(day),officialRequest=loadOfficialDetails();
+   void loadMissingList(day,token);
    try{
      const res=await fetch('./data/'+day+'.json?v='+Date.now(),{cache:'no-store'});
      if(!res.ok){if(res.status===404){status(day+' 지도 데이터가 아직 게시되지 않았습니다. (지도 자체는 정상 작동 중)');return;}throw Error('HTTP '+res.status);}
      const data=await res.json();if(loadToken!==token)return;currentData=Array.isArray(data)?data:Array.isArray(data.fires)?data.fires:Array.isArray(data.records)?data.records:[];
-     if(!currentData.length){status(day+' 등록된 화재정보가 없습니다.');return;}
+     if(!currentData.length){missingMapReady=true;status(day+' 등록된 화재정보가 없습니다.');renderMissingList();return;}
      try {
        const cr=await fetch('./data/official-damage-state.json?v='+Date.now(),{cache:'no-store'});
        if(cr.ok){const cs=(await cr.json()).corrections||{};if(loadToken!==token)return;
          currentData=currentData.map(r=>{const c=cs[r['지도ID']];if(!c||(r['B14사고ID']&&r['B14사고ID']!==c['B14사고ID']))return r;return {...r,'B14확인':true,'피해액원':c['피해액원'],'피해액구분':'소방청 API 게시 피해액','소방청API보정':c};});
        }
      }catch(e){/* retain base map */}
+     missingMapReady=true;renderMissingList();
      const [nextBuildings,nextOfficial]=await Promise.all([buildingRequest,officialRequest]);if(loadToken!==token)return;buildingData=nextBuildings;officialDetails=nextOfficial;
      render();
      // Read the independently updated Cloudflare B14 cache. Do not block base map.
