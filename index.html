@@ -47,7 +47,7 @@
 <div id="keyBox"><label style="flex:1">카카오 JavaScript 키 (개인 브라우저에만 보관)<input id="kakaoKey" placeholder="JavaScript 키를 붙여넣으세요" autocomplete="off" spellcheck="false"></label><button id="saveKey">지도 열기</button></div>
 <div id="status" role="status">지도 준비 중…</div>
 <div id="map" aria-label="화재 위치 지도"></div>
-<div class="legend" style="padding:10px 18px;background:#fff;font-size:12px;line-height:1.8">⚪ B14 미확인(기존 마커)　◆ B14 확인(마름모)　■ 소방청 API 피해액 확인(사각형)　<span style="color:#414141">●</span> 종결 후보·금액 미확인　<span style="color:#3384ef">●</span> 500만 미만　<span style="color:#c59a00">●</span> 500만~2천만 미만　<span style="color:#ef8c29">●</span> 2천만~5천만 미만　<span style="color:#e04343">●</span> 5천만~1억 미만　<span style="color:#943dcc">●</span> 1억 이상　🚨 재난문자 연계 후보<br>시간은 신고 및 상황종료 기준입니다. B14 확인은 수집된 실제 사고 목록을 기준으로 합니다. 오늘은 전체, 과거 날짜는 기본적으로 B14 확인·소방청 공식 피해액 확인 사고만 표시합니다. 과거 미확인 포함을 선택하면 숨김을 해제할 수 있습니다. 금액은 NFDS 게시액, 지역 증가분 기반 잠정 추정액 또는 소방청 API 게시 피해액이며 보험 손해액 확정값은 아닙니다.</div>
+<div class="legend" style="padding:10px 18px;background:#fff;font-size:12px;line-height:1.8">⚪ B14 미확인(기존 마커)　◆ B14 확인(마름모)　■ 소방청 API 피해액 확인(사각형)　<span style="color:#414141">●</span> 종결 후보·금액 미확인　<span style="color:#3384ef">●</span> 500만 미만　<span style="color:#c59a00">●</span> 500만~2천만 미만　<span style="color:#ef8c29">●</span> 2천만~5천만 미만　<span style="color:#e04343">●</span> 5천만~1억 미만　<span style="color:#943dcc">●</span> 1억 이상　🚨 재난문자 연계 후보<br>시간은 신고 및 상황종료 기준입니다. B14 확인은 수집된 실제 사고 목록을 기준으로 합니다. 오늘은 전체, 과거 날짜는 기본적으로 B14 확인·소방청 공식 피해액 확인 사고만 표시합니다. 과거 미확인 포함을 선택하면 숨김을 해제할 수 있습니다. 소방청 API에서 자동차·철도차량, 임야, 선박·항공기로 확인된 사고는 숨김 처리합니다. 화재유형 미확인 사고는 유지합니다. 금액은 NFDS 게시액, 지역 증가분 기반 잠정 추정액 또는 소방청 API 게시 피해액이며 보험 손해액 확정값은 아닙니다.</div>
 <details open style="background:white;padding:12px 18px"><summary>화재 목록 (마커 선택 및 상세정보)</summary><div id="fireList" style="max-height:420px;overflow:auto"></div></details>
 <details open style="background:white;border-top:2px solid #dce4ed;padding:12px 18px">
 <summary id="missingSummary" style="font-weight:700;cursor:pointer">소방청 API 확인 · 지도 미반영 사고 (경기)</summary>
@@ -245,7 +245,7 @@
    if(!missingDoc){list.textContent='별도 목록을 아직 불러올 수 없습니다.';return;}
    if(!missingMapReady){list.textContent='기존 지도 자료 확인 후 표시합니다.';return;}
    if(!missingDoc.covered_days.includes(day)){list.textContent='선택일의 소방청 API 대조 자료가 아직 없습니다.';return;}
-   const rows=Object.values(missingDoc.records).filter(m=>m&&m.day===day&&!alreadyOnMap(m)).sort((a,b)=>(b.damage_won??-1)-(a.damage_won??-1)||String(a.occurred_at).localeCompare(String(b.occurred_at)));
+   const rows=Object.values(missingDoc.records).filter(m=>m&&m.day===day&&!hiddenOfficialFireType(m.details)&&!alreadyOnMap(m)).sort((a,b)=>(b.damage_won??-1)-(a.damage_won??-1)||String(a.occurred_at).localeCompare(String(b.occurred_at)));
    heading.textContent+=' · '+rows.length+'건';
    if(!rows.length){list.textContent='확인된 지도 미반영 사고 없음';return;}
    const val=v=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'?v.trim():'';
@@ -264,6 +264,15 @@
    }
  }
  let officialDetails={};
+ const hiddenOfficialFireTypes=new Set(['자동차,철도차량','임야','선박,항공기']);
+ function hiddenOfficialFireType(d){
+   return hiddenOfficialFireTypes.has(String(d?.fireTypeNm??'').replace(/\s+/g,''));
+ }
+ function matchedOfficialDetails(r){
+   const e=officialDetails[r['지도ID']],c=r['소방청API보정'];
+   if(!official(r)||!e||!c||e.b14_id!==c['B14사고ID']||e.official_id!==c['조사서번호해시']||e.day!==String(r['발생일시']||'').slice(0,10)||!e.details||typeof e.details!=='object')return null;
+   return e.details;
+ }
  async function loadOfficialDetails(){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
    try{
@@ -274,9 +283,8 @@
    }catch(e){return {};}finally{clearTimeout(timer);}
  }
  function officialDetailsPanel(r){
-   const e=officialDetails[r['지도ID']], c=r['소방청API보정'];
-   if(!official(r)||!e||!c||e.b14_id!==c['B14사고ID']||e.official_id!==c['조사서번호해시']||e.day!==String(r['발생일시']||'').slice(0,10)||!e.details||typeof e.details!=='object')return null;
-   const d=e.details;
+   const d=matchedOfficialDetails(r);
+   if(!d)return null;
    const val=v=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'?v.trim():'';
    const join=(...a)=>a.map(val).filter(Boolean).join(' · ');
    const area=v=>val(v)&&Number.isFinite(Number(v))?Number(v).toLocaleString('ko-KR',{maximumFractionDigits:2})+'㎡':'';
@@ -355,6 +363,8 @@
    el('pastUnconfirmedControl').style.display=past?'flex':'none';
    const hiddenCount=entries.filter(r=>!visibleByDate(r,past,includeUnconfirmed)).length;
    entries=entries.filter(r=>visibleByDate(r,past,includeUnconfirmed));
+   const hiddenFireTypeCount=entries.filter(r=>hiddenOfficialFireType(matchedOfficialDetails(r))).length;
+   entries=entries.filter(r=>!hiddenOfficialFireType(matchedOfficialDetails(r)));
    const f=el('damage').value;
    entries=entries.filter(r=>f==='all'||(f==='high'&&typeof r['피해액원']==='number'&&r['피해액원']>=10000000)||(f==='closed'&&b14Confirmed(r)&&!official(r))||(f==='official'&&official(r))||(f==='unknown'&&typeof r['피해액원']!=='number')||(f==='sms'&&smsMatch(r)));
    entries=entries.filter(r=>manualMatches(r,el('manualFilter').value));
@@ -400,7 +410,7 @@
      kakao.maps.event.addListener(mark,'click',show);item.addEventListener('click',()=>{map.panTo(pos);show();el('map').scrollIntoView({behavior:'smooth'});});
    });
    if(num&&!keepView)map.setBounds(bounds);
-   status(el('day').value+' · 지도 표시 '+num+'건'+(entries.length!==num?' (좌표 없는 '+(entries.length-num)+'건 제외)':'')+' / 전국 공개 목록 '+currentData.length+'건'+(past&&!includeUnconfirmed?' · 과거 B14 미확인 '+hiddenCount+'건 숨김':'')+(b14Status?' · '+b14Status:''));
+   status(el('day').value+' · 지도 표시 '+num+'건'+(entries.length!==num?' (좌표 없는 '+(entries.length-num)+'건 제외)':'')+' / 전국 공개 목록 '+currentData.length+'건'+(past&&!includeUnconfirmed?' · 과거 B14 미확인 '+hiddenCount+'건 숨김':'')+(hiddenFireTypeCount?' · 제외 화재유형 '+hiddenFireTypeCount+'건 숨김':'')+(b14Status?' · '+b14Status:''));
  }
  async function loadData(){
    let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
