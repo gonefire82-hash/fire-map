@@ -50,7 +50,7 @@
 <div class="legend" style="padding:10px 18px;background:#fff;font-size:12px;line-height:1.8">⚪ B14 미확인(기존 마커)　◆ B14 확인(마름모)　■ 소방청 API 피해액 확인(사각형)　<span style="color:#414141">●</span> 종결 후보·금액 미확인　<span style="color:#3384ef">●</span> 500만 미만　<span style="color:#c59a00">●</span> 500만~2천만 미만　<span style="color:#ef8c29">●</span> 2천만~5천만 미만　<span style="color:#e04343">●</span> 5천만~1억 미만　<span style="color:#943dcc">●</span> 1억 이상　🚨 재난문자 연계 후보<br>시간은 신고 및 상황종료 기준입니다. B14 확인은 수집된 실제 사고 목록을 기준으로 합니다. 오늘은 전체, 과거 날짜는 기본적으로 B14 확인·소방청 공식 피해액 확인 사고만 표시합니다. 과거 미확인 포함을 선택하면 숨김을 해제할 수 있습니다. 소방청 API에서 자동차·철도차량, 임야, 선박·항공기로 확인된 사고는 숨김 처리합니다. 화재유형 미확인 사고는 유지합니다. 금액은 NFDS 게시액, 지역 증가분 기반 잠정 추정액 또는 소방청 API 게시 피해액이며 보험 손해액 확정값은 아닙니다.</div>
 <details open style="background:white;padding:12px 18px"><summary>화재 목록 (마커 선택 및 상세정보)</summary><div id="fireList" style="max-height:420px;overflow:auto"></div></details>
 <details open style="background:white;border-top:2px solid #dce4ed;padding:12px 18px">
-<summary id="missingSummary" style="font-weight:700;cursor:pointer">소방청 API 확인 · 지도 미반영 사고 (경기)</summary>
+<summary id="missingSummary" style="font-weight:700;cursor:pointer">소방청 API 확인 · 지도 미반영 사고</summary>
 <div style="font-size:12px;color:#596879;margin:6px 0">선택일의 별도 확인 목록 · 피해액 큰 순 · 기존 지도 필터와 별개 · 실제 위치 미확인, 마커 없음</div>
 <div id="missingList" style="max-height:420px;overflow:auto;font-size:13px">자료 확인 전</div></details>
 <div class="help">선택한 날짜의 화재 위치만 표시합니다. 마커를 누르면 상세주소와 카카오맵 링크를 볼 수 있습니다. <button id="changeKey" type="button">지도 키 변경</button><div>화재정보는 공개 지도 데이터 파일(<code>data/YYYY-MM-DD.json</code>)을 연결한 후 표시됩니다. 공개 웹사이트이므로 업로드한 사고정보는 외부에서도 볼 수 있습니다.</div></div>
@@ -227,25 +227,48 @@
    finally{clearTimeout(timer);}
    if(loadToken===token){missingReady=true;renderMissingList();}
  }
+ const missingRegionAliases=[
+   ['서울특별시','서울시','서울'],['경기도','경기'],['인천광역시','인천'],['강원특별자치도','강원도','강원'],
+   ['충청북도','충북'],['충청남도','충남'],['전북특별자치도','전라북도','전북'],['전라남도','전남'],
+   ['경상북도','경북'],['경상남도','경남'],['제주특별자치도','제주도','제주'],['세종특별자치시','세종시','세종'],
+   ['부산광역시','부산'],['대구광역시','대구'],['대전광역시','대전'],['울산광역시','울산'],['광주광역시','광주']
+ ].flatMap(g=>g.map(a=>[a,g[0]])).sort((a,b)=>b[0].length-a[0].length);
+ const missingNorm=v=>String(v??'').replace(/\s+/g,'');
+ function missingRegion(value){
+   const s=missingNorm(value),merged='전남광주통합특별시';
+   if(s.startsWith(merged)){const tail=s.slice(merged.length);return tail?[['동구','서구','남구','북구','광산구'].some(d=>tail.startsWith(d))?'광주광역시':'전라남도',tail]:['',''];}
+   const hit=missingRegionAliases.find(([a])=>s.startsWith(a));
+   return hit?[hit[1],s.slice(hit[0].length)]:['',''];
+ }
+ function missingProvince(m){return m.province||missingRegion(m.address)[0]||'경기도';}
+ function missingGroupMatches(m,group){
+   if(group==='all')return true;
+   const category=categorize({'시도':missingProvince(m)});
+   return group==='other'?!['서울','경기','인천','강원','충남','충북'].includes(category):groupMap[group].includes(category);
+ }
  function alreadyOnMap(m){
-   const norm=v=>String(v??'').replace(/\s+/g,'');
-   const city=norm(m.city),station=norm(m.station),t=whenMillis(m.occurred_at);
+   const city=missingNorm(m.city),station=missingNorm(m.station),province=missingProvince(m),t=whenMillis(m.occurred_at);
    return currentData.some(r=>{
      if(m.b14_id&&r['B14사고ID']===m.b14_id)return true;
      if(m.official_id&&r['소방청API보정']?.['조사서번호해시']===m.official_id)return true;
-     const sameCity=city&&['B14주소','주소','시도','원본상세주소','발생지역'].some(k=>{const a=norm(r[k]);return a.startsWith('경기도'+city)||a.startsWith('경기'+city);});
-     const sameStation=station&&['B14소방관서','소방관서'].some(k=>norm(r[k])===station);
-     return (sameCity||sameStation)&&Number.isFinite(t)&&['B14발생일시','발생일시'].some(k=>Math.abs(whenMillis(r[k])-t)<=180000);
+     if(!Number.isFinite(t)||!['B14발생일시','발생일시'].some(k=>Math.abs(whenMillis(r[k])-t)<=180000))return false;
+     const regions=['B14주소','주소','시도','원본상세주소','발생지역'].map(k=>missingRegion(r[k]));
+     const sameCity=city&&regions.some(([p,tail])=>p===province&&tail.startsWith(city));
+     const sameStation=station&&regions.some(([p])=>p===province)&&['B14소방관서','소방관서'].some(k=>missingNorm(r[k])===station);
+     return Boolean(sameCity||sameStation);
    });
  }
  function renderMissingList(){
    const list=el('missingList'),heading=el('missingSummary'),day=el('day').value;
-   list.replaceChildren();heading.textContent='소방청 API 확인 · 지도 미반영 사고 (경기)';
+   list.replaceChildren();heading.textContent='소방청 API 확인 · 지도 미반영 사고';
    if(!missingReady){list.textContent='자료 확인 중…';return;}
    if(!missingDoc){list.textContent='별도 목록을 아직 불러올 수 없습니다.';return;}
    if(!missingMapReady){list.textContent='기존 지도 자료 확인 후 표시합니다.';return;}
    if(!missingDoc.covered_days.includes(day)){list.textContent='선택일의 소방청 API 대조 자료가 아직 없습니다.';return;}
-   const rows=Object.values(missingDoc.records).filter(m=>m&&m.day===day&&!hiddenOfficialFireType(m.details)&&!alreadyOnMap(m)).sort((a,b)=>(b.damage_won??-1)-(a.damage_won??-1)||String(a.occurred_at).localeCompare(String(b.occurred_at)));
+   const nationwide=Array.isArray(missingDoc.nationwide_covered_days)&&missingDoc.nationwide_covered_days.includes(day);
+   heading.textContent+=nationwide?' (전국)':' (기존 경기 자료만 대조)';
+   const group=el('group').value;
+   const rows=Object.values(missingDoc.records).filter(m=>m&&m.day===day&&missingGroupMatches(m,group)&&!hiddenOfficialFireType(m.details)&&!alreadyOnMap(m)).sort((a,b)=>(b.damage_won??-1)-(a.damage_won??-1)||String(a.occurred_at).localeCompare(String(b.occurred_at)));
    heading.textContent+=' · '+rows.length+'건';
    if(!rows.length){list.textContent='확인된 지도 미반영 사고 없음';return;}
    const val=v=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'?v.trim():'';
@@ -259,7 +282,7 @@
      line(item,'소방청 API 피해액: '+amount,true);
      line(item,join(d.fcltPlcSclsfNm||d.fireTypeNm,d.bldgStrctrNm,val(d.grndNofl)?'지상 '+val(d.grndNofl)+'층':'',val(d.bldgGfa)?'연면적 '+val(d.bldgGfa)+'㎡':''));
      line(item,d.igtnDmntLclsfNm||d.igtnDmntSclsfNm?'발화요인: '+join(d.igtnDmntLclsfNm,d.igtnDmntSclsfNm):'');
-     line(item,join(m.station,m.b14_id?'B14 지역 확인':'API 시·군까지만 확인','상세주소 미확인 · 지도 마커 없음'));
+     line(item,join(m.station,m.b14_id?'B14 지역 확인':m.city?'API 시·군·구까지만 확인':'API 시·도까지만 확인','상세주소 미확인 · 지도 마커 없음'));
      list.appendChild(item);
    }
  }
@@ -472,7 +495,7 @@
    script.onerror=()=>{status('카카오 지도 SDK를 불러오지 못했습니다. JavaScript 키와 카카오맵 API 사용 설정을 확인하세요.');el('keyBox').classList.add('visible');};
    document.head.appendChild(script);
  }
- el('refresh').addEventListener('click',loadData);el('day').addEventListener('change',()=>{el('showPastUnconfirmed').checked=false;loadData();});el('showPastUnconfirmed').addEventListener('change',()=>render());el('group').addEventListener('change',()=>{if(currentData.length)render();});
+ el('refresh').addEventListener('click',loadData);el('day').addEventListener('change',()=>{el('showPastUnconfirmed').checked=false;loadData();});el('showPastUnconfirmed').addEventListener('change',()=>render());el('group').addEventListener('change',()=>{if(currentData.length)render();else renderMissingList();});
  el('damage').addEventListener('change',()=>render());el('manualFilter').addEventListener('change',()=>render());
  el('saveKey').addEventListener('click',()=>{let key=el('kakaoKey').value.trim();if(!key){status('JavaScript 키를 입력해 주세요.');return;}localStorage.setItem('firemap-kakao-js-key',key);loadSdk(key);});
  el('changeKey').addEventListener('click',()=>{el('keyBox').classList.add('visible');el('kakaoKey').value=localStorage.getItem('firemap-kakao-js-key')||'';});
