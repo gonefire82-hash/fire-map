@@ -19,6 +19,10 @@
     #keyBox{display:none;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 18px;background:#fffbe9;border-bottom:1px solid #eadca9}
     #keyBox.visible{display:flex}#keyBox input{min-width:240px;flex:1}
     .popup{font-size:13px;line-height:1.6;max-width:260px;overflow-wrap:anywhere}
+    .nfds-incident-status{display:block;font-size:12px;font-weight:700;line-height:1.5;white-space:normal;overflow-wrap:anywhere;margin:3px 0;padding:4px 6px;border-radius:4px}
+    .nfds-incident-status.false-alarm{color:#991b1b;background:#fef2f2;border:1px solid #fecaca}
+    .nfds-incident-status.pending{color:#92400e;background:#fffbeb;border:1px solid #fde68a}
+    .nfds-incident-status.confirmed{color:#166534;background:#f0fdf4;border:1px solid #bbf7d0}
     .popup strong{display:block;font-size:14px}.popup a{display:inline-block;margin-top:5px}
     .manual-panel{border:0;border-radius:12px;padding:16px;width:min(94vw,420px);max-height:88dvh;overflow:auto;color:#14233a}
     .manual-panel::backdrop{background:#0006}.manual-panel label{margin:10px 0}.manual-panel textarea{font:inherit;border:1px solid #c8d2df;border-radius:8px;padding:9px;resize:vertical;width:100%}
@@ -126,6 +130,14 @@
  });
  window.addEventListener('storage',e=>{if(e.key===NOTE_KEY&&e.newValue){try{notes=parseNotes(JSON.parse(e.newValue));render(true);}catch(err){el('notesStatus').textContent='다른 탭의 표시자료 읽기 실패';}}});
  const b14Confirmed=r=>r['B14확인']===true||liveB14.has(r['지도ID']);
+ function incidentStatus(r){
+   const falseAlarm=String(r['NFDS분류']||'').trim()==='오인처리';
+   const confirmed=b14Confirmed(r);
+   if(falseAlarm)return {style:'false-alarm',label:confirmed?'⚠ NFDS 오인처리 · B14 확인 상충 (재확인 필요)':'⚠ NFDS 오인처리 · 실제 화재 미확인'};
+   if(confirmed)return {style:'confirmed',label:'B14 종결 확인'};
+   if(/추가출동지령|[2-9]차출동/.test(String(r['진행상태']||'')+' '+String(r['사고내용']||'')))return {style:'pending',label:'추가출동 · 실제 화재 미확인'};
+   return null;
+ }
  function whenMillis(s){
    const a=String(s||'').trim();
    return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(a)
@@ -416,6 +428,8 @@
      const item=document.createElement('button');item.type='button';item.style.cssText='display:block;width:100%;text-align:left;background:#fff;color:#14233a;border:0;border-bottom:1px solid #ddd;border-radius:0;padding:10px';
      const personal=noteFor(r),icons=noteIcons(personal);
      item.textContent=(icons?icons+' ':'')+(smsMatch(r)?'🚨 ':'')+(official(r)?'■ ':b14Confirmed(r)?'◆ ':'● ')+String(r['발생일시']||'')+' → '+String(r['상황종료일시']||'종료 미확인')+' · '+String(r['주소']||'')+' · '+String(r['사고내용']||'')+' · '+amountText(r)+' ('+(r['피해액구분']||'미확인')+')';
+     const incident=incidentStatus(r);
+     if(incident){const badge=document.createElement('span');badge.className='nfds-incident-status '+incident.style;badge.textContent=incident.label;item.prepend(badge);}
      item.style.borderLeft='5px solid '+(damageColor(r));el('fireList').appendChild(item);
      let lat=Number(r['위도']??r.lat??r.latitude),lon=Number(r['경도']??r.lon??r.lng??r.longitude);
      if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<32||lat>40||lon<124||lon>132){item.addEventListener('click',()=>openEditor(r));return;}
@@ -437,7 +451,9 @@
        let t=sanitize(r['발생일시']??r.time??''),desc=sanitize(r['사고내용']??r.description??''),detail=sanitize(r['구분2']??r.category??''),addr=sanitize(r['주소']??r['도로명주소(좌표기준)']??r['지번주소(좌표기준)']??'');
        let link='https://map.kakao.com/link/map/'+encodeURIComponent(lat+','+lon);
        const smsInfo=smsMatch(r)?'<div style="color:#b91c1c;font-weight:700">🚨 재난문자 연계 후보</div><div>문자 발송: '+sanitize((Array.isArray(r['재난문자발송일시'])?r['재난문자발송일시']:[]).join(', '))+'</div><div>주소·시간 일치 후보 (확정 아님)</div>':'';
-       let html='<div class="popup" style="padding:10px"><strong>신고: '+t+'</strong><div>종료: '+sanitize(r['상황종료일시']||'미확인')+'</div><div>소요: '+sanitize(durationText(r))+'</div><div>진행: '+sanitize(r['진행상태']||'미확인')+'</div>'+desc+'<div>구분2: '+detail+'</div><div>주소: '+addr+'</div>'+(r['원본상세주소']?'<div>원본 상세주소: '+sanitize(r['원본상세주소'])+'</div>':'')+'<div>피해액: '+sanitize(amountText(r))+' ('+sanitize(r['피해액구분']||'미확인')+')</div><div>신뢰도: '+sanitize(r['매칭신뢰도']||'미확인')+'</div><div>분석: '+sanitize(r['분석시각']||'미확인')+'</div>'+smsInfo+'<a href="'+link+'" target="_blank" rel="noopener">카카오맵에서 열기</a></div>';
+       const incident=incidentStatus(r);
+       const incidentHtml=incident?'<div class="nfds-incident-status '+incident.style+'">'+sanitize(incident.label)+'</div>':'';
+       let html='<div class="popup" style="padding:10px">'+incidentHtml+'<strong>신고: '+t+'</strong><div>종료: '+sanitize(r['상황종료일시']||'미확인')+'</div><div>소요: '+sanitize(durationText(r))+'</div><div>진행: '+sanitize(r['진행상태']||'미확인')+'</div>'+desc+'<div>구분2: '+detail+'</div><div>주소: '+addr+'</div>'+(r['원본상세주소']?'<div>원본 상세주소: '+sanitize(r['원본상세주소'])+'</div>':'')+'<div>피해액: '+sanitize(amountText(r))+' ('+sanitize(r['피해액구분']||'미확인')+')</div><div>신뢰도: '+sanitize(r['매칭신뢰도']||'미확인')+'</div><div>분석: '+sanitize(r['분석시각']||'미확인')+'</div>'+smsInfo+'<a href="'+link+'" target="_blank" rel="noopener">카카오맵에서 열기</a></div>';
        const content=document.createElement('div');content.innerHTML=html;
        const naver=document.createElement('a');naver.href='https://map.naver.com/p/search/'+encodeURIComponent(String(r['주소']||lat+','+lon));naver.target='_blank';naver.rel='noopener noreferrer';naver.textContent='네이버지도';naver.style.marginLeft='12px';content.firstElementChild.appendChild(naver);
        const building=buildingPanel(r);if(building)content.appendChild(building);
