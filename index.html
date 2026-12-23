@@ -519,8 +519,8 @@
    kakao.maps.load(()=>{
      map=new kakao.maps.Map(el('map'),{center:new kakao.maps.LatLng(36.35,127.85),level:13});
      kakao.maps.event.addListener(map,'zoom_changed',()=>noteOverlays.forEach(o=>o.setMap(map.getLevel()<=4?map:null)));
-     kakao.maps.addControl(map,new kakao.maps.ZoomControl(),kakao.maps.ControlPosition.RIGHT);
      loadData();
+     map.addControl(new kakao.maps.ZoomControl(),kakao.maps.ControlPosition.RIGHT);
    });
  }
  function loadSdk(key){
