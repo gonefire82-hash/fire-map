@@ -65,7 +65,12 @@
  const kstToday=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
  const pastDay=day=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&day<kstToday();
  const visibleByDate=(r,past,includeUnconfirmed)=>!past||includeUnconfirmed||b14Confirmed(r)||official(r);
- el('day').value=kstToday();
+ const query=new URLSearchParams(location.search);
+ const alertDay=query.get('day')||'', alertId=query.get('id')||'';
+ const validAlert=/^\d{4}-\d{2}-\d{2}$/.test(alertDay)&&/^[a-f0-9]{64}$/.test(alertId);
+ el('day').value=validAlert?alertDay:kstToday();
+ if(!el('day').value)el('day').value=kstToday();
+ let alertView=false;
  const groupMap={capital:['서울','경기','인천'],mid:['강원','충남','충북']};
  let map=null,markers=[],noteOverlays=[],activeInfo=null,currentData=[],liveB14=new Set(),b14Status='',loadToken=0;
  const B14_API='https://nfds-damage-pilot.gonefire82.workers.dev/b14';
@@ -183,11 +188,11 @@
      b14Status='B14 직접 조회 '+items.length+'건 · 지도 연결 '+marked.size+'건'
        +(status==='failed'?' (최근 서버 조회 실패, 이전 확보자료 유지)':
          status==='partial'?' (일부 페이지 수집)':'');
-     render();
+     if(!alertView)render();
    }catch(e){
      if(loadToken!==token)return;
      b14Status='B14 직접 조회 불가 (기존 지도 표시 유지)';
-     render();
+     if(!alertView)render();
    }
  }
  function categorize(row){
@@ -409,7 +414,10 @@
     line(scroll,'','실제 피해 건축물은 현장 확인 필요');details.appendChild(scroll);panel.appendChild(details);return panel;
   }
 
- function render(keepView=false){
+ function render(keepView=false,focusId=''){
+   alertView=false;
+   const target=focusId&&currentData.find(r=>r['지도ID']===focusId);
+   let focus=null;
    if(!map)return;
    cleanMarkers();let group=el('group').value, entries=currentData.filter(r=>group==='all'||(group==='other'?!['서울','경기','인천','강원','충남','충북'].includes(categorize(r)):groupMap[group].includes(categorize(r))));
    const past=pastDay(el('day').value),includeUnconfirmed=el('showPastUnconfirmed').checked;
@@ -421,6 +429,7 @@
    const f=el('damage').value;
    entries=entries.filter(r=>f==='all'||(f==='high'&&typeof r['피해액원']==='number'&&r['피해액원']>=10000000)||(f==='closed'&&b14Confirmed(r)&&!official(r))||(f==='official'&&official(r))||(f==='unknown'&&typeof r['피해액원']!=='number')||(f==='sms'&&smsMatch(r)));
    entries=entries.filter(r=>manualMatches(r,el('manualFilter').value));
+   if(target&&!entries.includes(target))entries.unshift(target);
    el('fireList').replaceChildren();
    renderMissingList();
    let bounds=new kakao.maps.LatLngBounds(),num=0;
@@ -464,12 +473,25 @@
        const edit=document.createElement('button');edit.type='button';edit.className='manual-edit';edit.textContent='내 표시 · 메모 편집';edit.addEventListener('click',()=>openEditor(r));personalPanel.appendChild(edit);content.appendChild(personalPanel);
        activeInfo=new kakao.maps.InfoWindow({content,removable:true});activeInfo.open(map,mark);
      };
+     if(r===target)focus=()=>{
+       map.setLevel(3,{animate:false});
+       map.setCenter(pos);
+       show();
+       el('map').scrollIntoView({block:'center'});
+     };
      kakao.maps.event.addListener(mark,'click',show);item.addEventListener('click',()=>{map.panTo(pos);show();el('map').scrollIntoView({behavior:'smooth'});});
    });
-   if(num&&!keepView)map.setBounds(bounds);
+   if(focusId){
+     alertView=true;
+     if(focus){focus();status(alertDay+' · 알림 사고 · '+target['주소']);return;}
+     status(target?'알림 사고의 좌표가 없습니다. 목록에서 주소를 확인하세요.':'알림 사고가 아직 지도에 없습니다. 잠시 후 새로고침해 주세요.');
+     return;
+   }
+   if(num&&!keepView&&!focus)map.setBounds(bounds);
    status(el('day').value+' · 지도 표시 '+num+'건'+(entries.length!==num?' (좌표 없는 '+(entries.length-num)+'건 제외)':'')+' / 전국 공개 목록 '+currentData.length+'건'+(past&&!includeUnconfirmed?' · 과거 B14 미확인 '+hiddenCount+'건 숨김':'')+(hiddenFireTypeCount?' · 제외 화재유형 '+hiddenFireTypeCount+'건 숨김':'')+(b14Status?' · '+b14Status:''));
  }
  async function loadData(){
+   alertView=false;
    let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
    el('pastUnconfirmedControl').style.display=pastDay(day)?'flex':'none';
    status(day+' 자료를 확인 중…');const token=++loadToken;liveB14=new Set();b14Status='';currentData=[];cleanMarkers();el('fireList').replaceChildren();
@@ -488,7 +510,7 @@
      }catch(e){/* retain base map */}
      missingMapReady=true;renderMissingList();
      const [nextBuildings,nextOfficial]=await Promise.all([buildingRequest,officialRequest]);if(loadToken!==token)return;buildingData=nextBuildings;officialDetails=nextOfficial;
-     render();
+     render(false,validAlert&&day===alertDay?alertId:'');
      // Read the independently updated Cloudflare B14 cache. Do not block base map.
      void loadLiveB14(day,token);
    }catch(e){if(loadToken===token)status('자료 불러오기 실패: '+e.message);}
