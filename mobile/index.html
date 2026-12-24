@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>화재감시</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./fire-192.png">
+  <link rel="apple-touch-icon" href="./fire-192.png">
+  <meta name="theme-color" content="#163451">
+  <meta name="mobile-web-app-capable" content="yes">
+  <style>
+    :root{font-family:system-ui,-apple-system,'Malgun Gothic',sans-serif;color:#14233a}
+    *{box-sizing:border-box}body{margin:0;background:#f4f7fb}
+    header{background:#193653;color:#fff;padding:14px 18px;font-size:18px;font-weight:700}
+    .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px 18px;background:white;border-bottom:1px solid #dce4ed}
+    label{font-size:12px;font-weight:700;display:flex;flex-direction:column;gap:5px}
+    input,select,button{font:inherit;border:1px solid #c8d2df;border-radius:8px;padding:10px;background:white;min-height:42px}
+    button{background:#1d4972;color:white;border-color:#1d4972;cursor:pointer}
+    #status{padding:9px 18px;font-size:13px;min-height:40px;background:#edf3fa}
+    #map{width:100%;height:calc(100dvh - 197px);min-height:340px;background:#e5eaf0}
+    .help{padding:12px 18px;font-size:13px;line-height:1.6;background:white}
+    .help button{font-size:12px;min-height:34px;padding:5px 9px}
+    #keyBox{display:none;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 18px;background:#fffbe9;border-bottom:1px solid #eadca9}
+    #keyBox.visible{display:flex}#keyBox input{min-width:240px;flex:1}
+    .popup{font-size:13px;line-height:1.6;max-width:260px;overflow-wrap:anywhere}
+    .nfds-incident-status{display:block;font-size:12px;font-weight:700;line-height:1.5;white-space:normal;overflow-wrap:anywhere;margin:3px 0;padding:4px 6px;border-radius:4px}
+    .nfds-incident-status.false-alarm{color:#991b1b;background:#fef2f2;border:1px solid #fecaca}
+    .nfds-incident-status.pending{color:#92400e;background:#fffbeb;border:1px solid #fde68a}
+    .nfds-incident-status.confirmed{color:#166534;background:#f0fdf4;border:1px solid #bbf7d0}
+    .popup strong{display:block;font-size:14px}.popup a{display:inline-block;margin-top:5px}
+    .manual-panel{border:0;border-radius:12px;padding:16px;width:min(94vw,420px);max-height:88dvh;overflow:auto;color:#14233a}
+    .manual-panel::backdrop{background:#0006}.manual-panel label{margin:10px 0}.manual-panel textarea{font:inherit;border:1px solid #c8d2df;border-radius:8px;padding:9px;resize:vertical;width:100%}
+    .manual-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.manual-actions button{flex:1}.manual-secondary{background:white;color:#1d4972}
+    .manual-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 18px;background:#fff;font-size:12px}
+    .manual-tools button{font-size:12px;min-height:32px;padding:5px 9px}.manual-edit{display:block;width:100%;font-size:12px;min-height:34px;padding:5px;margin-top:8px}
+    @media(max-width:580px){.controls{padding:10px;gap:8px}.controls label{flex:1;min-width:135px}.controls input,.controls select{width:100%}#map{height:calc(100dvh - 234px)}header{font-size:16px}}
+  
+    header{display:flex;align-items:center;background:#163451;gap:8px;padding:calc(6px + env(safe-area-inset-top)) 12px 6px}
+    header img{width:38px;height:38px}header strong{flex:1}header button{background:#294c69;border-color:#54718b;font-size:13px;padding:7px 11px;min-height:36px}
+    #install{background:#fff;color:#163451}body{padding-bottom:env(safe-area-inset-bottom)}
+    .controls{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) auto;gap:7px;padding:9px 12px}
+    .controls label,.controls input,.controls select{min-width:0;width:100%}
+    .controls input,.controls select{font-size:13px;padding:7px;min-height:38px}
+    #refresh{grid-column:3;grid-row:1/3;align-self:stretch}
+    #pastUnconfirmedControl{grid-column:1/-1}#showPastUnconfirmed{width:auto}
+    #status{font-size:12px;padding:8px 12px;min-height:32px}
+    #map{height:calc(100dvh - 224px - env(safe-area-inset-top));min-height:395px}
+    #keyBox.visible{flex-wrap:wrap}.popup{max-width:min(260px,75vw)}
+    @media(display-mode:standalone){#install{display:none}}
+  </style>
+</head>
+<body>
+<header><img src="./fire-192.png" alt=""><strong>화재감시</strong><button id="today">오늘</button><button id="install" hidden>앱 설치</button></header>
+<section class="controls">
+  <label>화재 발생일 <input type="date" id="day"></label>
+  <label>지역 그룹 <select id="group"><option value="all">전국전체</option><option value="capital">수도권 (서울·경기·인천)</option><option value="mid">충청강원권 (강원·충남·충북)</option><option value="other">기타지역</option></select></label>
+  <label>피해규모 <select id="damage"><option value="all">전체</option><option value="high">1,000만원 이상</option><option value="closed">B14 확인 화재</option><option value="official">소방청 API 피해액 확인 화재</option><option value="unknown">피해액 미확인</option><option value="sms">재난문자 후보</option></select></label>
+  <label>내 표시 <select id="manualFilter"><option value="all">전체</option><option value="marked">표시·메모 있음</option><option value="interest">⭐ 관심 사고</option><option value="sms">🚨 재난문자 확인</option><option value="planned">🚗 방문 예정</option><option value="done">✅ 방문 완료</option><option value="skip">❌ 방문 불필요</option></select></label>
+  <label id="pastUnconfirmedControl" style="display:none;flex-direction:row;align-items:center;min-height:42px;min-width:0"><input type="checkbox" id="showPastUnconfirmed" style="min-height:0;width:auto"> 과거 미확인 포함</label>
+  <button id="refresh">조회</button>
+</section>
+
+<dialog id="manualDialog" class="manual-panel"><form id="manualForm"><strong>내 사고 표시</strong><p id="manualIncident" style="font-size:13px;overflow-wrap:anywhere"></p>
+<label><span>관심 및 정보</span><span><input type="checkbox" id="manualInterest" style="min-height:0"> ⭐ 관심 사고</span><span><input type="checkbox" id="manualSms" style="min-height:0"> 🚨 재난문자 확인</span></label>
+<label>방문 상태<select id="manualVisit"><option value="">미지정</option><option value="planned">🚗 방문 예정</option><option value="done">✅ 방문 완료</option><option value="skip">❌ 방문 불필요</option></select></label>
+<label>특이사항 및 메모<textarea id="manualMemo" rows="4" maxlength="2000" placeholder="방문 일정, 확인할 내용 등"></textarea></label>
+<div class="manual-actions"><button type="submit">저장</button><button type="button" class="manual-secondary" id="clearNote">표시 지우기</button><button type="button" class="manual-secondary" id="cancelNote">취소</button></div></form></dialog>
+<div id="keyBox"><label style="flex:1">카카오 JavaScript 키 (개인 브라우저에만 보관)<input id="kakaoKey" placeholder="JavaScript 키를 붙여넣으세요" autocomplete="off" spellcheck="false"></label><button id="saveKey">지도 열기</button></div>
+<div id="status" role="status">지도 준비 중…</div>
+<div id="map" aria-label="화재 위치 지도"></div>
+<div class="manual-tools"><span>내 표시·메모: 이 브라우저에만 저장</span><button id="exportNotes" type="button">내보내기</button><button id="importNotes" type="button">가져오기</button><input id="notesFile" type="file" accept=".json,application/json" hidden><span id="notesStatus" role="status"></span></div>
+<div class="legend" style="padding:10px 18px;background:#fff;font-size:12px;line-height:1.8">⚪ B14 미확인(기존 마커)　◆ B14 확인(마름모)　■ 소방청 API 피해액 확인(사각형)　<span style="color:#414141">●</span> 종결 후보·금액 미확인　<span style="color:#3384ef">●</span> 500만 미만　<span style="color:#c59a00">●</span> 500만~2천만 미만　<span style="color:#ef8c29">●</span> 2천만~5천만 미만　<span style="color:#e04343">●</span> 5천만~1억 미만　<span style="color:#943dcc">●</span> 1억 이상　🚨 재난문자 연계 후보<br>시간은 신고 및 상황종료 기준입니다. B14 확인은 수집된 실제 사고 목록을 기준으로 합니다. 오늘은 전체, 과거 날짜는 기본적으로 B14 확인·소방청 공식 피해액 확인 사고만 표시합니다. 과거 미확인 포함을 선택하면 숨김을 해제할 수 있습니다. 소방청 API에서 자동차·철도차량, 임야, 선박·항공기로 확인된 사고는 숨김 처리합니다. 화재유형 미확인 사고는 유지합니다. 금액은 NFDS 게시액, 지역 증가분 기반 잠정 추정액 또는 소방청 API 게시 피해액이며 보험 손해액 확정값은 아닙니다.</div>
+<details open style="background:white;padding:12px 18px"><summary>화재 목록 (마커 선택 및 상세정보)</summary><div id="fireList" style="max-height:420px;overflow:auto"></div></details>
+<details open style="background:white;border-top:2px solid #dce4ed;padding:12px 18px">
+<summary id="missingSummary" style="font-weight:700;cursor:pointer">소방청 API 확인 · 지도 미반영 사고</summary>
+<div style="font-size:12px;color:#596879;margin:6px 0">선택일의 별도 확인 목록 · 피해액 큰 순 · 기존 지도 필터와 별개 · 실제 위치 미확인, 마커 없음</div>
+<div id="missingList" style="max-height:420px;overflow:auto;font-size:13px">자료 확인 전</div></details>
+<div class="help">선택한 날짜의 화재 위치만 표시합니다. 마커를 누르면 상세주소와 카카오맵 링크를 볼 수 있습니다. <button id="changeKey" type="button">지도 키 변경</button><div>화재정보는 공개 지도 데이터 파일(<code>data/YYYY-MM-DD.json</code>)을 연결한 후 표시됩니다. 공개 웹사이트이므로 업로드한 사고정보는 외부에서도 볼 수 있습니다.</div></div>
+<script>
+(()=>{
+ 'use strict';
+ const el=(id)=>document.getElementById(id), status=(msg)=>el('status').textContent=msg;
+ const kstToday=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+ const pastDay=day=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&day<kstToday();
+ const visibleByDate=(r,past,includeUnconfirmed)=>!past||includeUnconfirmed||b14Confirmed(r)||official(r);
+ const query=new URLSearchParams(location.search);
+ const alertDay=query.get('day')||'', alertId=query.get('id')||'';
+ const validAlert=/^\d{4}-\d{2}-\d{2}$/.test(alertDay)&&/^[a-f0-9]{64}$/.test(alertId);
+ el('day').value=validAlert?alertDay:kstToday();
+ if(!el('day').value)el('day').value=kstToday();
+ let alertView=false;
+ const VIEW='firemap-mobile-view-v1', filters=['group','damage','manualFilter'];
+ let saved=null, selected='', readyDay='', promptEvent=null;
+ try{
+   const s=JSON.parse(localStorage.getItem(VIEW));
+   if(!validAlert&&s&&/^\d{4}-\d{2}-\d{2}$/.test(s.day)&&s.lat>=32&&s.lat<=40&&s.lon>=124&&s.lon<=132&&Number.isInteger(s.zoom)&&s.zoom>=1&&s.zoom<=14){
+     saved=s;el('day').value=s.day;
+     for(const id of filters)if([...el(id).options].some(o=>o.value===s[id]))el(id).value=s[id];
+     el('showPastUnconfirmed').checked=s.past===true;
+   }
+ }catch{}
+ function openId(){return activeInfo?.getMap()?selected:'';}
+ function saveView(){
+   if(!map||!readyDay||readyDay!==el('day').value)return;
+   try{
+     const p=map.getCenter(), view={day:readyDay,lat:p.getLat(),lon:p.getLng(),zoom:map.getLevel(),id:openId(),past:el('showPastUnconfirmed').checked};
+     for(const id of filters)view[id]=el(id).value;
+     localStorage.setItem(VIEW,JSON.stringify(view));
+   }catch{}
+ }
+ window.addEventListener('pagehide',saveView);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveView();});
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();promptEvent=e;el('install').hidden=false;});
+ el('install').onclick=async()=>{if(!promptEvent)return;const e=promptEvent;promptEvent=null;el('install').hidden=true;await e.prompt();};
+ window.addEventListener('appinstalled',()=>{el('install').hidden=true;});
+ el('today').onclick=()=>{saved=null;el('day').value=kstToday();el('showPastUnconfirmed').checked=false;loadData();};
+ const groupMap={capital:['서울','경기','인천'],mid:['강원','충남','충북']};
+ let map=null,markers=[],noteOverlays=[],activeInfo=null,currentData=[],liveB14=new Set(),b14Status='',loadToken=0;
+ const B14_API='https://nfds-damage-pilot.gonefire82.workers.dev/b14';
+ const NOTE_KEY='firemap-private-notes-v1', VISITS={planned:'🚗',done:'✅',skip:'❌'};
+ const validId=id=>typeof id==='string'&&/^[a-f0-9]{64}$/i.test(id);
+ const blankNote=()=>({interest:false,sms:false,visit:'',memo:'',updated:0});
+ function normalizeNote(value){
+   if(!value||typeof value!=='object'||Array.isArray(value)||!Number.isSafeInteger(value.updated)||value.updated<0||value.updated>Date.now()+86400000)throw Error('표시자료 형식 오류');
+   return {interest:value.interest===true,sms:value.sms===true,visit:Object.hasOwn(VISITS,value.visit)?value.visit:'',memo:typeof value.memo==='string'?value.memo.slice(0,2000):'',updated:value.updated};
+ }
+ function parseNotes(obj){
+   if(!obj||obj.version!==1||!obj.notes||typeof obj.notes!=='object'||Array.isArray(obj.notes))throw Error('지원하지 않는 표시자료 형식');
+   const out=Object.create(null);
+   for(const [id,val] of Object.entries(obj.notes)){if(!validId(id))throw Error('사고 ID 형식 오류');out[id]=normalizeNote(val);}
+   return out;
+ }
+ let notes=Object.create(null), editingId=null, notesReadable=true;
+ try{const raw=localStorage.getItem(NOTE_KEY);if(raw)notes=parseNotes(JSON.parse(raw));}catch(e){notesReadable=false;el('notesStatus').textContent='저장자료 읽기 실패 · 덮어쓰기 방지';}
+ function persistNotes(next){
+   if(!notesReadable)throw Error('기존 저장자료를 읽을 수 없습니다');
+   localStorage.setItem(NOTE_KEY,JSON.stringify({version:1,notes:next}));notes=next;
+ }
+ const noteFor=r=>notes[r['지도ID']]||blankNote();
+ const noteMarked=n=>!!(n.interest||n.sms||n.visit||n.memo.trim());
+ const noteIcons=n=>[n.interest?'⭐':'',n.sms?'🚨':'',VISITS[n.visit]||'',n.memo.trim()?'📝':''].filter(Boolean).join(' ');
+ function manualMatches(r,filter){
+   const n=noteFor(r);
+   return filter==='all'||(filter==='marked'&&noteMarked(n))||(filter==='interest'&&n.interest)||(filter==='sms'&&n.sms)||n.visit===filter;
+ }
+ function openEditor(r){
+   if(!validId(r['지도ID'])){el('notesStatus').textContent='이 사고에는 저장 가능한 ID가 없습니다.';return;}
+   editingId=r['지도ID'];const n=noteFor(r);
+   el('manualIncident').textContent=String(r['발생일시']||'')+' · '+String(r['주소']||'');
+   el('manualInterest').checked=n.interest;el('manualSms').checked=n.sms;el('manualVisit').value=n.visit;el('manualMemo').value=n.memo;
+   if(!el('manualDialog').open)el('manualDialog').showModal();
+ }
+ function saveEditor(clear=false){
+   if(!validId(editingId))return;
+   const n=clear?blankNote():{interest:el('manualInterest').checked,sms:el('manualSms').checked,visit:el('manualVisit').value,memo:el('manualMemo').value};
+   n.updated=Math.max(Date.now(),(notes[editingId]?.updated||0)+1);
+   try{persistNotes({...notes,[editingId]:n});el('manualDialog').close();el('notesStatus').textContent=clear?'표시 삭제됨':'내 표시 저장됨';render(true);}
+   catch(e){alert('표시 저장 실패: '+e.message);}
+ }
+ el('manualForm').addEventListener('submit',e=>{e.preventDefault();saveEditor();});
+ el('clearNote').addEventListener('click',()=>{if(confirm('이 사고의 개인 표시와 메모를 지울까요?'))saveEditor(true);});
+ el('cancelNote').addEventListener('click',()=>el('manualDialog').close());
+ el('exportNotes').addEventListener('click',()=>{
+   if(!notesReadable){alert('저장자료를 읽지 못했습니다.');return;}
+   const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,notes},null,2)],{type:'application/json'}));
+   const a=document.createElement('a');a.href=url;a.download='화재지도_내표시_'+fmtDate(new Date())+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ });
+ el('importNotes').addEventListener('click',()=>el('notesFile').click());
+ el('notesFile').addEventListener('change',async e=>{
+   const file=e.target.files[0];e.target.value='';if(!file)return;
+   try{
+     if(file.size>5*1024*1024)throw Error('파일 크기 제한 초과');
+     const incoming=parseNotes(JSON.parse(await file.text())), next={...notes};let changed=0;
+     for(const [id,n] of Object.entries(incoming)){if(!next[id]||n.updated>next[id].updated){next[id]=n;changed++;}}
+     if(!confirm('더 최근에 수정된 표시 '+changed+'건을 합칠까요? (기존 최신 표시 유지)'))return;
+     persistNotes(next);el('notesStatus').textContent='표시 '+changed+'건 가져옴';render(true);
+   }catch(e){alert('가져오기 실패: '+e.message);}
+ });
+ window.addEventListener('storage',e=>{if(e.key===NOTE_KEY&&e.newValue){try{notes=parseNotes(JSON.parse(e.newValue));render(true);}catch(err){el('notesStatus').textContent='다른 탭의 표시자료 읽기 실패';}}});
+ const b14Confirmed=r=>r['B14확인']===true||liveB14.has(r['지도ID']);
+ function incidentStatus(r){
+   const falseAlarm=String(r['NFDS분류']||'').trim()==='오인처리';
+   const confirmed=b14Confirmed(r);
+   if(falseAlarm)return {style:'false-alarm',label:confirmed?'⚠ NFDS 오인처리 · B14 확인 상충 (재확인 필요)':'⚠ NFDS 오인처리 · 실제 화재 미확인'};
+   if(confirmed)return {style:'confirmed',label:'B14 종결 확인'};
+   if(/추가출동지령|[2-9]차출동/.test(String(r['진행상태']||'')+' '+String(r['사고내용']||'')))return {style:'pending',label:'추가출동 · 실제 화재 미확인'};
+   return null;
+ }
+ function whenMillis(s){
+   const a=String(s||'').trim();
+   return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(a)
+     ?Date.parse(a.replace(' ','T')+(a.length===16?':00':'')+'+09:00'):NaN;
+ }
+ function addressMatch(mapAddress,sourceAddress,strict=true){
+   const compress=s=>String(s||'').replace(/[^가-힣a-zA-Z0-9]/g,'');
+   const hay=compress(mapAddress),parts=String(sourceAddress||'').trim().split(/\s+/);
+   if(!hay||parts.length<2)return false;
+   const required=strict?parts:parts.slice(0,-1);
+   // Road-name geocoding may omit the fire report's final neighborhood name.
+   // Relax only when full matching fails, and only within one city/district.
+   if(!strict&&parts.length<3)return false;
+   return required.every(x=>compress(x).length>=2&&hay.includes(compress(x)));
+ }
+ async function loadLiveB14(day,token){
+   try{
+     const controller=new AbortController();
+     const timeout=setTimeout(()=>controller.abort(),8500);
+     let result;
+     try{
+       const res=await fetch(B14_API+'?day='+encodeURIComponent(day)+'&v='+Date.now(),{cache:'no-store',signal:controller.signal});
+       if(!res.ok)throw Error('HTTP '+res.status);
+       result=await res.json();
+     }finally{clearTimeout(timeout);}
+     if(loadToken!==token)return;
+     const items=Array.isArray(result.incidents)?result.incidents:[];
+     const marked=new Set();
+     for(const fire of items){
+       const time=whenMillis(fire.occurred_at);
+       if(!Number.isFinite(time))continue;
+       const nearby=currentData.filter(r=>{
+         const t=whenMillis(r['발생일시']);
+         return Number.isFinite(t)&&Math.abs(t-time)<=3*60000;
+       });
+       const exact=nearby.filter(r=>addressMatch(r['주소'],fire.address));
+       const options=exact.length?exact:nearby.filter(r=>addressMatch(r['주소'],fire.address,false));
+       // Never assert a B14 match when two map records remain plausible.
+       if(options.length===1)marked.add(options[0]['지도ID']);
+     }
+     liveB14=marked;
+     const status=result.lastAttemptStatus;
+     b14Status='B14 직접 조회 '+items.length+'건 · 지도 연결 '+marked.size+'건'
+       +(status==='failed'?' (최근 서버 조회 실패, 이전 확보자료 유지)':
+         status==='partial'?' (일부 페이지 수집)':'');
+     if(!alertView&&!openId())render(true);
+   }catch(e){
+     if(loadToken!==token)return;
+     b14Status='B14 직접 조회 불가 (기존 지도 표시 유지)';
+     if(!alertView&&!openId())render(true);
+   }
+ }
+ function categorize(row){
+   const code=String(row["시도코드"]||"").slice(0,2);
+   const codes={"11":"서울","28":"인천","41":"경기","42":"강원","51":"강원","43":"충북","44":"충남"};
+   if(codes[code])return codes[code];
+   if(/^(26|27|29|30|31|36|45|46|47|48|50|52)$/.test(code))return "기타";
+   let s=String(row['시도']||row.sido||row.region||'').trim();
+   if(!s) s=String(row['발생지역']||row.area||'');
+   if(/^(서울)/.test(s)) return '서울';if(/^(경기)/.test(s))return '경기';if(/^(인천)/.test(s))return '인천';
+   if(/^(강원)/.test(s))return '강원';if(/^(충남|충청남도)/.test(s))return '충남';if(/^(충북|충청북도)/.test(s))return '충북';
+   return '기타';
+ }
+ function sanitize(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+ function cleanMarkers(){noteOverlays.forEach(x=>x.setMap(null));noteOverlays=[];markers.forEach(x=>x.setMap(null));markers=[];if(activeInfo)activeInfo.close();activeInfo=null;}
+ const official=r=>r['피해액구분']==='소방청 API 게시 피해액';
+ const smsMatch=r=>r['재난문자후보']===true;
+ const palette={dark:'#414141',gray:'#999999',blue:'#3384ef',yellow:'#eac137',orange:'#ef8c29',red:'#e04343',purple:'#943dcc'};
+ function damageColor(r){const v=r['피해액원'];if(typeof v!=='number'||!Number.isFinite(v)||v<0)return palette[r['마커색상']]||palette.gray;return palette[v<5000000?'blue':v<20000000?'yellow':v<50000000?'orange':v<100000000?'red':'purple'];}
+ function amountText(r){return typeof r['피해액원']==='number'&&Number.isFinite(r['피해액원'])?r['피해액원'].toLocaleString('ko-KR')+'원':'미확인';}
+ function durationText(r){
+   const a=String(r['발생일시']||''), b=String(r['상황종료일시']||'');
+   const parse=s=>/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(s)?Date.parse(s.replace(' ','T')+(s.length===16?':00':'')+'+09:00'):NaN;
+   const n=(parse(b)-parse(a))/1000;
+   if(!Number.isFinite(n)||n<0)return '미확인';
+   const h=Math.floor(n/3600),m=Math.floor(n%3600/60),sec=Math.floor(n%60);
+   return (a.length===16||b.length===16?'약 ':'')+(h?h+'시간 ':'')+m+'분 '+sec+'초';
+ }
+ function markerImage(r){
+   const color=damageColor(r);
+   const confirmed=b14Confirmed(r);
+   const badge=smsMatch(r)?'<circle cx="25" cy="8" r="7" fill="#b91c1c" stroke="white" stroke-width="1.5"/><path d="M25 4v5m0 2v1" stroke="white" stroke-width="2" stroke-linecap="round"/>':'';
+   const body=official(r)?'<rect x="3" y="6" width="26" height="28" rx="3" fill="'+color+'" stroke="white" stroke-width="2"/><path d="M9 20l5 5 9-11" fill="none" stroke="white" stroke-width="3"/>':confirmed?'<path d="M16 1 L30 20 L16 40 L2 20 Z" fill="'+color+'" stroke="#fff" stroke-width="2"/><circle cx="16" cy="20" r="5" fill="#fff"/>':'<path d="M16 1C7 1 2 7 2 16c0 10 14 25 14 25s14-15 14-25C30 7 25 1 16 1Z" fill="'+color+'" stroke="#fff" stroke-width="1.5"/><circle cx="16" cy="15" r="5.5" fill="#fff"/>';
+   const pin='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42">'+body+badge+'</svg>';
+   return new kakao.maps.MarkerImage('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(pin),new kakao.maps.Size(32,42),{offset:new kakao.maps.Point(16,41)});
+ }
+
+ let missingDoc=null,missingReady=false,missingMapReady=false;
+ async function loadMissingList(day,token){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+   try{
+     const res=await fetch('../data/official-missing.json?v='+Date.now(),{cache:'no-store',signal:controller.signal});
+     if(!res.ok)throw Error('missing data');
+     const doc=await res.json();
+     if(doc.schema!==1||!doc.records||typeof doc.records!=='object'||Array.isArray(doc.records)||!Array.isArray(doc.covered_days))throw Error('bad data');
+     if(loadToken!==token)return;
+     missingDoc=doc;
+   }catch(e){if(loadToken!==token)return;missingDoc=null;}
+   finally{clearTimeout(timer);}
+   if(loadToken===token){missingReady=true;renderMissingList();}
+ }
+ const missingRegionAliases=[
+   ['서울특별시','서울시','서울'],['경기도','경기'],['인천광역시','인천'],['강원특별자치도','강원도','강원'],
+   ['충청북도','충북'],['충청남도','충남'],['전북특별자치도','전라북도','전북'],['전라남도','전남'],
+   ['경상북도','경북'],['경상남도','경남'],['제주특별자치도','제주도','제주'],['세종특별자치시','세종시','세종'],
+   ['부산광역시','부산'],['대구광역시','대구'],['대전광역시','대전'],['울산광역시','울산'],['광주광역시','광주']
+ ].flatMap(g=>g.map(a=>[a,g[0]])).sort((a,b)=>b[0].length-a[0].length);
+ const missingNorm=v=>String(v??'').replace(/\s+/g,'');
+ function missingRegion(value){
+   const s=missingNorm(value),merged='전남광주통합특별시';
+   if(s.startsWith(merged)){const tail=s.slice(merged.length);return tail?[['동구','서구','남구','북구','광산구'].some(d=>tail.startsWith(d))?'광주광역시':'전라남도',tail]:['',''];}
+   const hit=missingRegionAliases.find(([a])=>s.startsWith(a));
+   return hit?[hit[1],s.slice(hit[0].length)]:['',''];
+ }
+ function missingProvince(m){return m.province||missingRegion(m.address)[0]||'경기도';}
+ function missingGroupMatches(m,group){
+   if(group==='all')return true;
+   const category=categorize({'시도':missingProvince(m)});
+   return group==='other'?!['서울','경기','인천','강원','충남','충북'].includes(category):groupMap[group].includes(category);
+ }
+ function alreadyOnMap(m){
+   const city=missingNorm(m.city),station=missingNorm(m.station),province=missingProvince(m),t=whenMillis(m.occurred_at);
+   return currentData.some(r=>{
+     if(m.b14_id&&r['B14사고ID']===m.b14_id)return true;
+     if(m.official_id&&r['소방청API보정']?.['조사서번호해시']===m.official_id)return true;
+     if(!Number.isFinite(t)||!['B14발생일시','발생일시'].some(k=>Math.abs(whenMillis(r[k])-t)<=180000))return false;
+     const regions=['B14주소','주소','시도','원본상세주소','발생지역'].map(k=>missingRegion(r[k]));
+     const sameCity=city&&regions.some(([p,tail])=>p===province&&tail.startsWith(city));
+     const sameStation=station&&regions.some(([p])=>p===province)&&['B14소방관서','소방관서'].some(k=>missingNorm(r[k])===station);
+     return Boolean(sameCity||sameStation);
+   });
+ }
+ function renderMissingList(){
+   const list=el('missingList'),heading=el('missingSummary'),day=el('day').value;
+   list.replaceChildren();heading.textContent='소방청 API 확인 · 지도 미반영 사고';
+   if(!missingReady){list.textContent='자료 확인 중…';return;}
+   if(!missingDoc){list.textContent='별도 목록을 아직 불러올 수 없습니다.';return;}
+   if(!missingMapReady){list.textContent='기존 지도 자료 확인 후 표시합니다.';return;}
+   if(!missingDoc.covered_days.includes(day)){list.textContent='선택일의 소방청 API 대조 자료가 아직 없습니다.';return;}
+   const nationwide=Array.isArray(missingDoc.nationwide_covered_days)&&missingDoc.nationwide_covered_days.includes(day);
+   heading.textContent+=nationwide?' (전국)':' (기존 경기 자료만 대조)';
+   const group=el('group').value;
+   const rows=Object.values(missingDoc.records).filter(m=>m&&m.day===day&&missingGroupMatches(m,group)&&!hiddenOfficialFireType(m.details)&&!alreadyOnMap(m)).sort((a,b)=>(b.damage_won??-1)-(a.damage_won??-1)||String(a.occurred_at).localeCompare(String(b.occurred_at)));
+   heading.textContent+=' · '+rows.length+'건';
+   if(!rows.length){list.textContent='확인된 지도 미반영 사고 없음';return;}
+   const val=v=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'?v.trim():'';
+   const join=(...xs)=>xs.map(val).filter(Boolean).join(' · ');
+   const line=(parent,text,bold=false)=>{if(!text)return;const node=document.createElement(bold?'strong':'div');node.textContent=text;node.style.display='block';parent.appendChild(node);};
+   for(const m of rows){
+     const item=document.createElement('div');item.style.cssText='border-bottom:1px solid #ddd;border-left:4px solid #718096;padding:9px 10px;background:#f8fafc;overflow-wrap:anywhere;line-height:1.6';
+     const d=m.details||{};
+     line(item,join(m.occurred_at,m.address),true);
+     const amount=typeof m.damage_won==='number'&&Number.isFinite(m.damage_won)?m.damage_won.toLocaleString('ko-KR')+'원':'미확인';
+     line(item,'소방청 API 피해액: '+amount,true);
+     line(item,join(d.fcltPlcSclsfNm||d.fireTypeNm,d.bldgStrctrNm,val(d.grndNofl)?'지상 '+val(d.grndNofl)+'층':'',val(d.bldgGfa)?'연면적 '+val(d.bldgGfa)+'㎡':''));
+     line(item,d.igtnDmntLclsfNm||d.igtnDmntSclsfNm?'발화요인: '+join(d.igtnDmntLclsfNm,d.igtnDmntSclsfNm):'');
+     line(item,join(m.station,m.b14_id?'B14 지역 확인':m.city?'API 시·군·구까지만 확인':'API 시·도까지만 확인','상세주소 미확인 · 지도 마커 없음'));
+     list.appendChild(item);
+   }
+ }
+ let officialDetails={};
+ const hiddenOfficialFireTypes=new Set(['자동차,철도차량','임야','선박,항공기']);
+ function hiddenOfficialFireType(d){
+   return hiddenOfficialFireTypes.has(String(d?.fireTypeNm??'').replace(/\s+/g,''));
+ }
+ function matchedOfficialDetails(r){
+   const e=officialDetails[r['지도ID']],c=r['소방청API보정'];
+   if(!official(r)||!e||!c||e.b14_id!==c['B14사고ID']||e.official_id!==c['조사서번호해시']||e.day!==String(r['발생일시']||'').slice(0,10)||!e.details||typeof e.details!=='object')return null;
+   return e.details;
+ }
+ async function loadOfficialDetails(){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+   try{
+     const res=await fetch('../data/official-details.json?v='+Date.now(),{cache:'no-store',signal:controller.signal});
+     if(!res.ok)return {};
+     const doc=await res.json();
+     return doc.schema===1&&doc.records&&typeof doc.records==='object'&&!Array.isArray(doc.records)?doc.records:{};
+   }catch(e){return {};}finally{clearTimeout(timer);}
+ }
+ function officialDetailsPanel(r){
+   const d=matchedOfficialDetails(r);
+   if(!d)return null;
+   const val=v=>typeof v==='number'&&Number.isFinite(v)?String(v):typeof v==='string'?v.trim():'';
+   const join=(...a)=>a.map(val).filter(Boolean).join(' · ');
+   const area=v=>val(v)&&Number.isFinite(Number(v))?Number(v).toLocaleString('ko-KR',{maximumFractionDigits:2})+'㎡':'';
+   const clock=v=>/^\d{14}$/.test(val(v))?val(v).slice(8,10)+':'+val(v).slice(10,12)+':'+val(v).slice(12,14):'';
+   const panel=document.createElement('div');
+   panel.style.cssText='border-top:1px solid #ddd;margin:4px 10px 6px;padding:6px 0;max-width:260px;font-size:12px;line-height:1.55;overflow-wrap:anywhere';
+   const line=(parent,label,v)=>{if(!val(v))return;const el=document.createElement('div');el.textContent=(label?label+': ':'')+val(v);parent.appendChild(el);};
+   const heading=document.createElement('strong');heading.textContent='소방청 화재조사 정보';panel.appendChild(heading);
+   line(panel,'장소',d.fcltPlcSclsfNm||d.fcltPlcMclsfNm||d.fireTypeNm);
+   line(panel,'발화요인',join(d.igtnDmntLclsfNm,d.igtnDmntSclsfNm));
+   const detail=document.createElement('details'),summary=document.createElement('summary');
+   summary.textContent='화재조사 상세보기';summary.style.cssText='cursor:pointer;color:#254c78;font-weight:600';detail.appendChild(summary);
+   const scroll=document.createElement('div');scroll.style.cssText='max-height:200px;overflow:auto;padding:4px 0;overscroll-behavior:contain';
+   line(scroll,'화재유형',d.fireTypeNm);line(scroll,'시설장소',join(d.fcltPlcLclsfNm,d.fcltPlcMclsfNm,d.fcltPlcSclsfNm));
+   line(scroll,'건물 구조',d.bldgStrctrNm);line(scroll,'지붕 구조',d.bldgSrtrfNm);line(scroll,'건물 상태',d.bldgSttsNm);
+   line(scroll,'연면적',area(d.bldgGfa));line(scroll,'바닥면적',area(d.bttmArea));
+   line(scroll,'층수',join(val(d.grndNofl)?'지상 '+val(d.grndNofl)+'층':'',val(d.udgdNofl)?'지하 '+val(d.udgdNofl)+'층':''));
+   line(scroll,'발화층',d.igtnFlrNm);line(scroll,'발화열원',join(d.igtnHtsrcNm,d.igtnHtsrcSclsfNm));
+   line(scroll,'발화요인',join(d.igtnDmntLclsfNm,d.igtnDmntSclsfNm));line(scroll,'최초 착화물',join(d.frstIgobjLclsfNm,d.frstIgobjSclsfNm));
+   line(scroll,'사망',d.dthCnt);line(scroll,'부상',d.injpsnCnt);line(scroll,'초진',clock(d.bgnnPotfrDt));line(scroll,'완진',clock(d.prfectPotfrDt));
+   line(scroll,'화재보험 의무대상',d.fireInsrncOblgTrgtYn==='Y'?'해당':d.fireInsrncOblgTrgtYn==='N'?'비해당':'');
+   line(scroll,'','소방청 게시 조사자료 기준 · 실제 보험 가입 여부와 다를 수 있음');
+   detail.appendChild(scroll);panel.appendChild(detail);return panel;
+ }
+ let buildingData={};
+ async function loadBuildingData(day){
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),3000);
+   try{
+     const res=await fetch('../data/buildings/'+day+'.json?v='+Date.now(),{cache:'no-store',signal:controller.signal});
+     if(!res.ok)return {};
+     const doc=await res.json();
+     return doc.schema===1&&doc.records&&typeof doc.records==='object'&&!Array.isArray(doc.records)?doc.records:{};
+   }catch(e){return {};}finally{clearTimeout(timer);}
+ }
+  function buildingTarget(raw){
+    const source=String(raw||'').replace(/\([^)]*\)/g,' ');
+    const canonical=(v,suffix)=>{let t=String(v??'').replace(/\s+/g,'').toUpperCase();if(t.endsWith(suffix))t=t.slice(0,-1);return /^\d+$/.test(t)?String(Number(t)):t;};
+    const ds=new Set(),hs=new Set();
+    for(const m of source.matchAll(/(?:^|[^\p{L}\p{N}_-])(\d{1,5})\s*-\s*(\d{1,6})\s*호(?!선)/gu)){ds.add(canonical(m[1],'동'));hs.add(canonical(m[2],'호'));}
+    for(const m of source.matchAll(/(?:^|[^\p{L}\p{N}_-])([0-9]{1,5}|[A-Za-z]|[가나다라마바사아자차카타파하])\s*동(?![\p{L}_])/gu))ds.add(canonical(m[1],'동'));
+    for(const m of source.matchAll(/(?:^|[^\p{L}\p{N}_-]|동)(\d{1,6})\s*호(?!선)/gu))hs.add(canonical(m[1],'호'));
+    return {dong:ds.size===1?[...ds][0]:'',unit:hs.size===1&&ds.size<=1?[...hs][0]:'',canonical};
+  }
+  function buildingPanel(r){
+    const entry=buildingData[r['지도ID']];
+    if(!entry||!['found','error'].includes(entry.status)||!entry.parcel)return null;
+    const norm=s=>String(s??'').replace(/\s+/g,'');
+    if(entry.fire_address&&norm(entry.fire_address)!==norm(r['주소']))return null;
+    const target=buildingTarget(r['원본상세주소']||r['장소부가정보']||r['주소']);
+    const all=(Array.isArray(entry.buildings)?entry.buildings:[]).filter(b=>b&&typeof b==='object');
+    const candidates=target.dong?all.filter(b=>target.canonical(b.dongNm,'동')===target.dong):all;
+    const title=candidates.length===1?candidates[0]:null;
+    const fresh=entry.lookup_version===2&&entry.target_dong===target.dong&&entry.target_unit===target.unit;
+    const recap=fresh&&entry.recap&&typeof entry.recap==='object'?entry.recap:null;
+    const units=fresh&&title&&target.unit&&Array.isArray(entry.unit_areas)?entry.unit_areas.filter(b=>b&&target.canonical(b.dongNm,'동')===target.canonical(title.dongNm,'동')&&target.canonical(b.hoNm,'호')===target.unit):[];
+    const val=v=>v==null?'':String(v).trim();
+    const area=v=>val(v)&&Number.isFinite(Number(v))?Number(v).toLocaleString('ko-KR',{maximumFractionDigits:2})+'㎡':'';
+    const approval=(v,full=false)=>{const s=val(v);return /^\d{8}$/.test(s)?s.slice(0,4)+'.'+s.slice(4,6)+(full?'.'+s.slice(6,8):''):/^\d{6}$/.test(s)?s.slice(0,4)+'.'+s.slice(4,6):s;};
+    const floors=b=>[Number(b.grndFlrCnt)>0?'지상 '+b.grndFlrCnt+'층':'',Number(b.ugrndFlrCnt)>0?'지하 '+b.ugrndFlrCnt+'층':''].filter(Boolean).join(' · ');
+    const panel=document.createElement('div');
+    panel.style.cssText='border-top:1px solid #ddd;margin:4px 10px 6px;padding:6px 0;max-width:260px;font-size:12px;line-height:1.55;overflow-wrap:anywhere';
+    const line=(parent,label,v)=>{if(!val(v))return;const el=document.createElement('div');el.textContent=(label?label+': ':'')+val(v);parent.appendChild(el);};
+    const name=b=>[val(b.bldNm),val(b.dongNm)].filter(Boolean).join(' ');
+    const brief=(parent,b)=>{line(parent,'',name(b));line(parent,'',[val(b.mainPurpsCdNm),val(b.strctCdNm)].filter(Boolean).join(' · '));line(parent,'',[area(b.totArea),floors(b),approval(b.useAprDay)?'사용승인 '+approval(b.useAprDay):''].filter(Boolean).join(' · '));};
+    const heading=document.createElement('strong');heading.textContent='건축물 현황 · 대장 기준';panel.appendChild(heading);
+    if(title)brief(panel,title);else line(panel,'','사고 건축물 특정 불가');
+    const details=document.createElement('details'),summary=document.createElement('summary');
+    summary.textContent='건축물 상세보기';summary.style.cssText='cursor:pointer;color:#254c78;font-weight:600';details.appendChild(summary);
+    const scroll=document.createElement('div');scroll.style.cssText='max-height:220px;overflow:auto;padding:4px 0;overscroll-behavior:contain';
+    line(scroll,'조회 지번',entry.parcel);
+    const section=(label)=>{const block=document.createElement('div');block.style.cssText='border-top:1px solid #ddd;padding:5px 0';const h=document.createElement('strong');h.textContent=label;block.appendChild(h);scroll.appendChild(block);return block;};
+    const overview=section('① 총괄표제부');
+    if(recap){line(overview,'건물명',recap.bldNm);line(overview,'대지면적',area(recap.platArea));line(overview,'건축면적',area(recap.archArea));line(overview,'연면적',area(recap.totArea));line(overview,'건폐율',val(recap.bcRat)?val(recap.bcRat)+'%':'');line(overview,'용적률',val(recap.vlRat)?val(recap.vlRat)+'%':'');line(overview,'주건축물 수',recap.mainBldCnt);}
+    else line(overview,'',fresh?(entry.recap_status==='not_available'?'총괄대장 없음':'총괄대장 미확인'):'추가 조회 필요');
+    const tb=section('② 표제부'+(target.dong?' · '+target.dong+'동':''));
+    if(title){brief(tb,title);line(tb,'대장 주소',title.newPlatPlc||title.platPlc);line(tb,'기타용도',title.etcPurps);line(tb,'지붕',val(title.etcRoof)||val(title.roofCdNm));line(tb,'건축면적',area(title.archArea));line(tb,'연면적',area(title.totArea));line(tb,'층수',floors(title));line(tb,'사용승인일',approval(title.useAprDay,true));}
+    else line(tb,'','해당 동 미확인 · 다른 동은 표시하지 않음');
+    if(target.unit){
+      const ub=section('③ 전유부 면적 · '+target.unit+'호');
+      if(units.length){
+        const sum=(label)=>{const selected=units.filter(b=>val(b.exposPubuseGbCdNm)===label&&val(b.area)&&Number.isFinite(Number(b.area)));return selected.length?area(selected.reduce((n,b)=>n+Number(b.area),0)):'';};
+        line(ub,'전유면적',sum('전유'));line(ub,'공용면적 합계',sum('공용'));
+        for(const b of units){line(ub,[val(b.exposPubuseGbCdNm),val(b.flrGbCdNm),val(b.flrNo)?val(b.flrNo)+'층':''].filter(Boolean).join(' · '),[area(b.area),val(b.etcPurps)||val(b.mainPurpsCdNm),val(b.strctCdNm)].filter(Boolean).join(' · '));}
+        line(ub,'','해당 동·호 전유공용면적 API 기준');
+      }else line(ub,'','해당 호 전유공용면적 미확인');
+    }
+    line(scroll,'','실제 피해 건축물은 현장 확인 필요');details.appendChild(scroll);panel.appendChild(details);return panel;
+  }
+
+ function render(keepView=false,focusId=''){
+   if(keepView&&!focusId)focusId=openId();
+   alertView=false;
+   const target=focusId&&currentData.find(r=>r['지도ID']===focusId);
+   let focus=null;
+   if(!map)return;
+   cleanMarkers();let group=el('group').value, entries=currentData.filter(r=>group==='all'||(group==='other'?!['서울','경기','인천','강원','충남','충북'].includes(categorize(r)):groupMap[group].includes(categorize(r))));
+   const past=pastDay(el('day').value),includeUnconfirmed=el('showPastUnconfirmed').checked;
+   el('pastUnconfirmedControl').style.display=past?'flex':'none';
+   const hiddenCount=entries.filter(r=>!visibleByDate(r,past,includeUnconfirmed)).length;
+   entries=entries.filter(r=>visibleByDate(r,past,includeUnconfirmed));
+   const hiddenFireTypeCount=entries.filter(r=>hiddenOfficialFireType(matchedOfficialDetails(r))).length;
+   entries=entries.filter(r=>!hiddenOfficialFireType(matchedOfficialDetails(r)));
+   const f=el('damage').value;
+   entries=entries.filter(r=>f==='all'||(f==='high'&&typeof r['피해액원']==='number'&&r['피해액원']>=10000000)||(f==='closed'&&b14Confirmed(r)&&!official(r))||(f==='official'&&official(r))||(f==='unknown'&&typeof r['피해액원']!=='number')||(f==='sms'&&smsMatch(r)));
+   entries=entries.filter(r=>manualMatches(r,el('manualFilter').value));
+   if(target&&!entries.includes(target))entries.unshift(target);
+   el('fireList').replaceChildren();
+   renderMissingList();
+   let bounds=new kakao.maps.LatLngBounds(),num=0;
+   entries.forEach(r=>{
+     const item=document.createElement('button');item.type='button';item.style.cssText='display:block;width:100%;text-align:left;background:#fff;color:#14233a;border:0;border-bottom:1px solid #ddd;border-radius:0;padding:10px';
+     const personal=noteFor(r),icons=noteIcons(personal);
+     item.textContent=(icons?icons+' ':'')+(smsMatch(r)?'🚨 ':'')+(official(r)?'■ ':b14Confirmed(r)?'◆ ':'● ')+String(r['발생일시']||'')+' → '+String(r['상황종료일시']||'종료 미확인')+' · '+String(r['주소']||'')+' · '+String(r['사고내용']||'')+' · '+amountText(r)+' ('+(r['피해액구분']||'미확인')+')';
+     const incident=incidentStatus(r);
+     if(incident){const badge=document.createElement('span');badge.className='nfds-incident-status '+incident.style;badge.textContent=incident.label;item.prepend(badge);}
+     item.style.borderLeft='5px solid '+(damageColor(r));el('fireList').appendChild(item);
+     let lat=Number(r['위도']??r.lat??r.latitude),lon=Number(r['경도']??r.lon??r.lng??r.longitude);
+     if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<32||lat>40||lon<124||lon>132){item.addEventListener('click',()=>openEditor(r));return;}
+     let pos=new kakao.maps.LatLng(lat,lon),mark=new kakao.maps.Marker({position:pos,map,image:markerImage(r)});markers.push(mark);bounds.extend(pos);num++;
+     if(icons){
+       const flag=document.createElement('div');flag.textContent=icons;
+       flag.style.cssText='background:white;border:1px solid #52657a;border-radius:10px;padding:1px 4px;font-size:13px;white-space:nowrap;pointer-events:none;transform:translate(20px,-12px)';
+       const personalOverlay=new kakao.maps.CustomOverlay({position:pos,content:flag,yAnchor:1.8,zIndex:5});
+       personalOverlay.setMap(map);markers.push(personalOverlay);
+     }
+     if(r['장소부가정보']){
+       const note=document.createElement('div');note.textContent=String(r['장소부가정보']).slice(0,45);
+       note.style.cssText='background:white;color:#222;border:1px solid #aaa;border-radius:4px;padding:2px 5px;font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none';
+       const overlay=new kakao.maps.CustomOverlay({position:pos,content:note,yAnchor:2.8,zIndex:2});
+       noteOverlays.push(overlay);overlay.setMap(map.getLevel()<=4?map:null);
+     }
+     const show=()=>{
+       selected=r["지도ID"];
+       if(activeInfo)activeInfo.close();
+       let t=sanitize(r['발생일시']??r.time??''),desc=sanitize(r['사고내용']??r.description??''),detail=sanitize(r['구분2']??r.category??''),addr=sanitize(r['주소']??r['도로명주소(좌표기준)']??r['지번주소(좌표기준)']??'');
+       let link='https://map.kakao.com/link/map/'+encodeURIComponent(lat+','+lon);
+       const smsInfo=smsMatch(r)?'<div style="color:#b91c1c;font-weight:700">🚨 재난문자 연계 후보</div><div>문자 발송: '+sanitize((Array.isArray(r['재난문자발송일시'])?r['재난문자발송일시']:[]).join(', '))+'</div><div>주소·시간 일치 후보 (확정 아님)</div>':'';
+       const incident=incidentStatus(r);
+       const incidentHtml=incident?'<div class="nfds-incident-status '+incident.style+'">'+sanitize(incident.label)+'</div>':'';
+       let html='<div class="popup" style="padding:10px">'+incidentHtml+'<strong>신고: '+t+'</strong><div>종료: '+sanitize(r['상황종료일시']||'미확인')+'</div><div>소요: '+sanitize(durationText(r))+'</div><div>진행: '+sanitize(r['진행상태']||'미확인')+'</div>'+desc+'<div>구분2: '+detail+'</div><div>주소: '+addr+'</div>'+(r['원본상세주소']?'<div>원본 상세주소: '+sanitize(r['원본상세주소'])+'</div>':'')+'<div>피해액: '+sanitize(amountText(r))+' ('+sanitize(r['피해액구분']||'미확인')+')</div><div>신뢰도: '+sanitize(r['매칭신뢰도']||'미확인')+'</div><div>분석: '+sanitize(r['분석시각']||'미확인')+'</div>'+smsInfo+'<a href="'+link+'" target="_blank" rel="noopener">카카오맵에서 열기</a></div>';
+       const content=document.createElement('div');content.innerHTML=html;
+       const naver=document.createElement('a');naver.href='https://map.naver.com/p/search/'+encodeURIComponent(String(r['주소']||lat+','+lon));naver.target='_blank';naver.rel='noopener noreferrer';naver.textContent='네이버지도';naver.style.marginLeft='12px';content.firstElementChild.appendChild(naver);
+       const building=buildingPanel(r);if(building)content.appendChild(building);
+       const investigation=officialDetailsPanel(r);if(investigation)content.appendChild(investigation);
+       const personalPanel=document.createElement('div');personalPanel.style.cssText='padding:0 10px 10px;max-width:260px;overflow-wrap:anywhere;font-size:12px';
+       if(icons){const summary=document.createElement('div');summary.textContent='내 표시: '+icons;personalPanel.appendChild(summary);}
+       if(personal.memo){const memo=document.createElement('div');memo.style.whiteSpace='pre-wrap';memo.textContent=personal.memo;personalPanel.appendChild(memo);}
+       const edit=document.createElement('button');edit.type='button';edit.className='manual-edit';edit.textContent='내 표시 · 메모 편집';edit.addEventListener('click',()=>openEditor(r));personalPanel.appendChild(edit);content.appendChild(personalPanel);
+       activeInfo=new kakao.maps.InfoWindow({content,removable:true});activeInfo.open(map,mark);saveView();
+     };
+     if(r===target)focus=()=>{
+       if(!keepView){map.setLevel(3,{animate:false});
+       map.setCenter(pos);}
+       show();
+       if(!keepView)el('map').scrollIntoView({block:'center'});
+     };
+     kakao.maps.event.addListener(mark,'click',show);item.addEventListener('click',()=>{map.panTo(pos);show();el('map').scrollIntoView({behavior:'smooth'});});
+   });
+   if(focusId){
+     alertView=true;
+     if(focus){focus();status(el('day').value+' · '+target['주소']);return;}
+     status(target?'알림 사고의 좌표가 없습니다. 목록에서 주소를 확인하세요.':'알림 사고가 아직 지도에 없습니다. 잠시 후 새로고침해 주세요.');
+     return;
+   }
+   if(num&&!keepView&&!focus)map.setBounds(bounds);
+   saveView();
+   status(el('day').value+' · 지도 표시 '+num+'건'+(entries.length!==num?' (좌표 없는 '+(entries.length-num)+'건 제외)':'')+' / 전국 공개 목록 '+currentData.length+'건'+(past&&!includeUnconfirmed?' · 과거 B14 미확인 '+hiddenCount+'건 숨김':'')+(hiddenFireTypeCount?' · 제외 화재유형 '+hiddenFireTypeCount+'건 숨김':'')+(b14Status?' · '+b14Status:''));
+ }
+ let sdkReady=false;
+ async function loadData(prefetched=null){
+   if(!sdkReady)return;
+   alertView=false;
+   let day=el('day').value;if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){status('조회 날짜를 선택하세요.');return;}
+   el('pastUnconfirmedControl').style.display=pastDay(day)?'flex':'none';
+   const resume=saved?.day===day?saved:null;
+   const preserve=readyDay===day&&!!map,previousId=preserve?openId():'';
+   readyDay='';
+   status(validAlert&&day===alertDay?'알림 사고 위치를 찾는 중…':day+' 자료를 확인 중…');const token=++loadToken;liveB14=new Set();b14Status='';currentData=[];cleanMarkers();el('fireList').replaceChildren();
+   buildingData={};officialDetails={};missingDoc=null;missingReady=false;missingMapReady=false;renderMissingList();const buildingRequest=loadBuildingData(day),officialRequest=loadOfficialDetails();
+   void loadMissingList(day,token);
+   try{
+     const res=Array.isArray(prefetched)?{ok:true,json:async()=>prefetched}:await fetch('../data/'+day+'.json?v='+Date.now(),{cache:'no-store'});
+     if(!res.ok){if(res.status===404){status(day+' 지도 데이터가 아직 게시되지 않았습니다. (지도 자체는 정상 작동 중)');return;}throw Error('HTTP '+res.status);}
+     const data=await res.json();if(loadToken!==token)return;currentData=Array.isArray(data)?data:Array.isArray(data.fires)?data.fires:Array.isArray(data.records)?data.records:[];
+     const focusId=validAlert&&day===alertDay?alertId:'';
+     if(!map)createMap(focusId&&currentData.find(r=>r['지도ID']===focusId));
+     if(!currentData.length){missingMapReady=true;status(day+' 등록된 화재정보가 없습니다.');renderMissingList();return;}
+     try {
+       const cr=await fetch('../data/official-damage-state.json?v='+Date.now(),{cache:'no-store'});
+       if(cr.ok){const cs=(await cr.json()).corrections||{};if(loadToken!==token)return;
+         currentData=currentData.map(r=>{const c=cs[r['지도ID']];if(!c||(r['B14사고ID']&&r['B14사고ID']!==c['B14사고ID']))return r;return {...r,'B14확인':true,'피해액원':c['피해액원'],'피해액구분':'소방청 API 게시 피해액','소방청API보정':c};});
+       }
+     }catch(e){/* retain base map */}
+     missingMapReady=true;renderMissingList();
+     const [nextBuildings,nextOfficial]=await Promise.all([buildingRequest,officialRequest]);if(loadToken!==token)return;buildingData=nextBuildings;officialDetails=nextOfficial;
+     if(resume){
+       map.setLevel(resume.zoom,{animate:false});
+       map.setCenter(new kakao.maps.LatLng(resume.lat,resume.lon));
+     }
+     const lastId=resume?.id||previousId;
+     readyDay=day;saved=null;
+     render(!!resume||preserve,focusId||(lastId&&currentData.some(r=>r['지도ID']===lastId)?lastId:''));
+     saveView();
+     // Read the independently updated Cloudflare B14 cache. Do not block base map.
+     void loadLiveB14(day,token);
+   }catch(e){if(loadToken===token)status('자료 불러오기 실패: '+e.message);}
+ }
+ function createMap(target){
+   const lat=Number(target?.['위도']),lon=Number(target?.['경도']);
+   const located=lat>=32&&lat<=40&&lon>=124&&lon<=132;
+   const center=located?new kakao.maps.LatLng(lat,lon):new kakao.maps.LatLng(36.35,127.85);
+   const resume=saved?.day===el('day').value?saved:null;
+   map=new kakao.maps.Map(el('map'),resume?{center:new kakao.maps.LatLng(resume.lat,resume.lon),level:resume.zoom}:{center,level:located?3:13});
+   try{
+     kakao.maps.event.addListener(map,'idle',saveView);
+     kakao.maps.event.addListener(map,'zoom_changed',()=>noteOverlays.forEach(o=>o.setMap(map.getLevel()<=4?map:null)));
+     map.addControl(new kakao.maps.ZoomControl(),kakao.maps.ControlPosition.RIGHT);
+   }catch(e){console.warn('지도 보조 기능 초기화 실패',e);}
+ }
+ function initMap(){
+   kakao.maps.load(()=>{
+     sdkReady=true;
+     if(!validAlert&&!map)createMap(null);
+     void loadData().catch(e=>status('자동 조회 실패: '+e.message));
+   });
+ }
+ // Only refresh the current day's idle map. Never interrupt a popup or note.
+ let checking=false;
+ async function checkUpdates(){
+   if(checking||document.hidden||!readyDay||readyDay!==kstToday()||openId()||el('manualDialog').open||validAlert)return;
+   checking=true;
+   const token=loadToken;
+   try{
+     const res=await fetch('../data/'+readyDay+'.json?v='+Date.now(),{cache:'no-store'});
+     if(!res.ok)return;
+     const data=await res.json();
+     if(token!==loadToken||document.hidden||openId()||el('manualDialog').open||!Array.isArray(data)||!data.length)return;
+     if(JSON.stringify(data)!==JSON.stringify(currentData))await loadData(data);
+   }catch{}finally{checking=false;}
+ }
+ setInterval(checkUpdates,300000);
+ function loadSdk(key){
+   if(!key){el('keyBox').classList.add('visible');status('카카오 JavaScript 키를 입력하면 지도가 표시됩니다.');return;}
+   status('카카오 지도를 불러오는 중…');el('keyBox').classList.remove('visible');
+   let old=el('kakaoSdk');if(old)old.remove();
+   const script=document.createElement('script');script.id='kakaoSdk';script.async=true;
+   script.src='https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey='+encodeURIComponent(key);
+   script.onload=()=>{if(window.kakao?.maps)initMap();else {status('카카오 지도 초기화 실패: JavaScript 키 및 도메인 등록을 확인하세요.');el('keyBox').classList.add('visible');}};
+   script.onerror=()=>{status('카카오 지도 SDK를 불러오지 못했습니다. JavaScript 키와 카카오맵 API 사용 설정을 확인하세요.');el('keyBox').classList.add('visible');};
+   document.head.appendChild(script);
+ }
+ el('refresh').addEventListener('click',loadData);el('day').addEventListener('change',()=>{el('showPastUnconfirmed').checked=false;loadData();});el('showPastUnconfirmed').addEventListener('change',()=>render());el('group').addEventListener('change',()=>{if(currentData.length)render();else renderMissingList();});
+ el('damage').addEventListener('change',()=>render());el('manualFilter').addEventListener('change',()=>render());
+ el('saveKey').addEventListener('click',()=>{let key=el('kakaoKey').value.trim();if(!key){status('JavaScript 키를 입력해 주세요.');return;}localStorage.setItem('firemap-kakao-js-key',key);loadSdk(key);});
+ el('changeKey').addEventListener('click',()=>{el('keyBox').classList.add('visible');el('kakaoKey').value=localStorage.getItem('firemap-kakao-js-key')||'';});
+ loadSdk(localStorage.getItem('firemap-kakao-js-key')||'');
+})();
+</script>
+</body>
+</html>
