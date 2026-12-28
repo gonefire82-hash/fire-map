@@ -464,7 +464,18 @@
        const incidentHtml=incident?'<div class="nfds-incident-status '+incident.style+'">'+sanitize(incident.label)+'</div>':'';
        let html='<div class="popup" style="padding:10px">'+incidentHtml+'<strong>신고: '+t+'</strong><div>종료: '+sanitize(r['상황종료일시']||'미확인')+'</div><div>소요: '+sanitize(durationText(r))+'</div><div>진행: '+sanitize(r['진행상태']||'미확인')+'</div>'+desc+'<div>구분2: '+detail+'</div><div>주소: '+addr+'</div>'+(r['원본상세주소']?'<div>원본 상세주소: '+sanitize(r['원본상세주소'])+'</div>':'')+'<div>피해액: '+sanitize(amountText(r))+' ('+sanitize(r['피해액구분']||'미확인')+')</div><div>신뢰도: '+sanitize(r['매칭신뢰도']||'미확인')+'</div><div>분석: '+sanitize(r['분석시각']||'미확인')+'</div>'+smsInfo+'<a href="'+link+'" target="_blank" rel="noopener">카카오맵에서 열기</a></div>';
        const content=document.createElement('div');content.innerHTML=html;
-       const naver=document.createElement('a');naver.href='https://map.naver.com/p/search/'+encodeURIComponent(String(r['주소']||lat+','+lon));naver.target='_blank';naver.rel='noopener noreferrer';naver.textContent='네이버지도';naver.style.marginLeft='12px';content.firstElementChild.appendChild(naver);
+       const naver=document.createElement('a');
+       const naverQuery=encodeURIComponent(String(r['주소']||lat+','+lon));
+       const mobileSearch='https://m.search.naver.com/search.naver?query='+naverQuery;
+       if(/Android/i.test(navigator.userAgent)){
+         naver.href='intent://search?query='+naverQuery+'&appname='+encodeURIComponent(location.origin+location.pathname)
+           +'#Intent;scheme=nmap;package=com.nhn.android.nmap;S.browser_fallback_url='+encodeURIComponent(mobileSearch)+';end';
+       }else{
+         naver.href=/iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+           ? mobileSearch : 'https://map.naver.com/p/search/'+naverQuery;
+         naver.target='_blank';
+       }
+       naver.rel='noopener noreferrer';naver.textContent='네이버지도';naver.style.marginLeft='12px';content.firstElementChild.appendChild(naver);
        const building=buildingPanel(r);if(building)content.appendChild(building);
        const investigation=officialDetailsPanel(r);if(investigation)content.appendChild(investigation);
        const personalPanel=document.createElement('div');personalPanel.style.cssText='padding:0 10px 10px;max-width:260px;overflow-wrap:anywhere;font-size:12px';
